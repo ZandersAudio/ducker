@@ -79,6 +79,7 @@ public:
         duckPublished.store (0.0f, std::memory_order_relaxed);
         gainPublished.store (0.0f, std::memory_order_relaxed);
         keyPublished.store (kFloorDb, std::memory_order_relaxed);
+        inputPublished.store (kFloorDb, std::memory_order_relaxed);
         keyOpenPublished.store (false, std::memory_order_relaxed);
         pulsePublished.store (0.0f, std::memory_order_relaxed);
     }
@@ -150,6 +151,10 @@ public:
     /** The key's level, in dBFS (kFloorDb when there is none). */
     float getKeyDb() const noexcept { return keyPublished.load (std::memory_order_relaxed); }
 
+    /** The input's peak level over the last block, before the duck, in dBFS
+        (kFloorDb when quieter). */
+    float getInputDb() const noexcept { return inputPublished.load (std::memory_order_relaxed); }
+
     /** Whether the key is above the threshold. */
     bool isKeyOpen() const noexcept { return keyOpenPublished.load (std::memory_order_relaxed); }
 
@@ -176,6 +181,12 @@ public:
         const int numSamples = buffer.getNumSamples();
         const int keyCh      = key != nullptr ? juce::jmin (key->getNumChannels(), kMaxKeyChannels) : 0;
         const bool keyed     = keyCh > 0 && key->getNumSamples() >= numSamples;
+
+        // The input's level for the face, read before anything is ducked.
+        float inputPeak = 0.0f;
+        for (int ch = 0; ch < numCh; ++ch)
+            inputPeak = juce::jmax (inputPeak, buffer.getMagnitude (ch, 0, numSamples));
+        inputDbNow = inputPeak > kFloorGain ? juce::Decibels::gainToDecibels (inputPeak, kFloorDb) : kFloorDb;
 
         startBlockClock();
         const double beatsPerSample = tempo / (60.0 * sr);
@@ -315,6 +326,7 @@ private:
         duckPublished.store (duck, std::memory_order_relaxed);
         gainPublished.store (-duck * depthNow, std::memory_order_relaxed);
         keyPublished.store (keyDbNow, std::memory_order_relaxed);
+        inputPublished.store (inputDbNow, std::memory_order_relaxed);
         keyOpenPublished.store (keyOpen, std::memory_order_relaxed);
         const double into = beat / rateQuarters - std::floor (beat / rateQuarters);
         pulsePublished.store ((float) into, std::memory_order_relaxed);
@@ -357,6 +369,7 @@ private:
     float     duck       = 0.0f;
     float     detector   = 0.0f;
     float     keyDbNow   = kFloorDb;
+    float     inputDbNow = kFloorDb;
     bool      keyOpen    = false;
     long long holdLeft   = 0;
     long long pulseLeft  = 0;
@@ -375,6 +388,7 @@ private:
     std::atomic<float> duckPublished    { 0.0f };
     std::atomic<float> gainPublished    { 0.0f };
     std::atomic<float> keyPublished     { kFloorDb };
+    std::atomic<float> inputPublished   { kFloorDb };
     std::atomic<bool>  keyOpenPublished { false };
     std::atomic<float> pulsePublished   { 0.0f };
 };

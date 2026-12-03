@@ -210,14 +210,29 @@ td.range { font: 500 13px/1.5 var(--font-mono); color: var(--ink-muted); white-s
 .legend { font: 700 11px/14px var(--font-legend); letter-spacing: 0.16em; text-transform: uppercase; color: var(--ink); text-shadow: var(--shadow-engrave); }
 .readout { font: 500 11px/14px var(--font-mono); color: var(--ink-muted); font-variant-numeric: tabular-nums; }
 
-/* The gain meter: columns of LED segments hanging from the top as far as the
-   signal is ducked, the newest on the right. Each column is a stack of segments. */
+/* The Press: a ram that comes down on a bed of LED columns (the sound's level,
+   newest on the right) as far as the sound is ducked, crushing them red. */
 .meter {
-  height: 76px; padding: 7px 8px 6px; border-radius: 4px; background: var(--meter-window); box-shadow: var(--shadow-meter);
-  display: grid; grid-template-columns: repeat(46, 1fr); gap: 2px; align-items: stretch;
+  position: relative; height: 128px; border-radius: 4px; overflow: hidden;
+  background: var(--meter-window); box-shadow: var(--shadow-meter);
 }
-.col { display: grid; grid-template-rows: repeat(13, 1fr); gap: 2px; }
-.col i { display: block; border-radius: 1px; }
+.meter .bed { position: absolute; left: 26px; right: 26px; bottom: 6px; height: 76px; display: flex; align-items: flex-end; gap: 3px; }
+.meter .bed i { flex: 1 1 0; display: block; }
+.meter .rail { position: absolute; top: -4px; bottom: -4px; width: 5px; border-radius: 3px; background: rgba(0,0,0,0.45); box-shadow: inset 0 1px 2px rgba(0,0,0,0.8); }
+.meter .rod {
+  position: absolute; left: 50%; top: 0; width: 16px; margin-left: -8px;
+  background: linear-gradient(90deg, #7d8187, #f1f2f4 38%, #a9adb3 72%, #7d8187);
+}
+.meter .ram {
+  position: absolute; left: 16px; right: 16px; top: 4px; height: 24px; box-sizing: border-box; border-radius: 3px;
+  border: 1px solid var(--key-edge);
+  background: repeating-linear-gradient(-45deg, rgba(0,0,0,0.5) 0 6px, transparent 6px 12px), linear-gradient(180deg, var(--key-top), var(--key-bottom));
+  box-shadow: 0 8px 12px rgba(0,0,0,0.6), inset 0 1px 0 rgba(255,255,255,0.18);
+}
+.meter .ram::after {
+  content: ""; position: absolute; left: -1px; right: -1px; bottom: -1px; height: 5px; border-radius: 0 0 3px 3px;
+  background: linear-gradient(180deg, #f1f2f4, #a9adb3 70%, #7d8187);
+}
 
 /* The key meter, on the Threshold fader's scale. */
 .keymeter {
@@ -349,7 +364,7 @@ footer { margin-top: 36px; display: flex; flex-wrap: wrap; justify-content: spac
   .rail .num { width: 14px; }
 }
 @media (max-width: 420px) {
-  .meter { height: 64px; }
+  .meter { height: 112px; }
   .cell { gap: 5px; }
   .cell .readout { min-width: 0; }
 }
@@ -385,10 +400,10 @@ footer { margin-top: 36px; display: flex; flex-wrap: wrap; justify-content: spac
           <p class="lead">Ducker turns your sound down whenever something else needs the space: a voice over a music bed, a kick through a bassline. It listens to a sidechain <span class="lg">Key</span>, or ducks in time with your track's tempo on its own with <span class="lg">Sync</span>, and brings the sound back up when it's done.</p>
         </div>
         <div class="console" aria-label="Ducker demo">
-          <div class="console-row"><span class="legend">Gain</span><span class="readout" id="ro-gain">0.0 dB</span></div>
-          <div class="meter" id="meter" aria-hidden="true"></div>
+          <div class="console-row"><span class="legend">The Press</span><span class="readout" id="ro-gain">0.0 dB</span></div>
+          <div class="meter" id="meter" aria-hidden="true"><span class="rail" style="left:7px"></span><span class="rail" style="right:7px"></span><div class="bed" id="bed"></div><span class="rod" id="rod"></span><span class="ram" id="ram"></span></div>
           <div class="strip">
-            <div class="cell"><span class="led green" id="led-key"></span><span class="legend">KEY</span><span class="readout" id="ro-key">-INF</span></div>
+            <div class="cell"><span class="led green" id="led-key"></span><span class="legend">KEY</span></div>
             <div class="cell"><span class="led red" id="led-dck"></span><span class="legend">DCK</span><span class="readout" id="ro-dck">0.0 dB</span></div>
             <div class="cell"><span class="led blue" id="led-bpm"></span><span class="legend">BPM</span><span class="readout">120.0</span></div>
           </div>
@@ -456,7 +471,7 @@ footer { margin-top: 36px; display: flex; flex-wrap: wrap; justify-content: spac
         <ol class="steps">
           <li>Put Ducker on a pad, a bass or a music bed. With nothing triggering it you won't hear any difference.</li>
           <li>Press <span class="key">Sync</span> and play your track. The sound now dips on every beat and swells back up: the classic sidechain pump.</li>
-          <li>Turn <span class="lg">Depth</span> for how far it dips and <span class="lg">Release</span> for how long it takes to come back. Try <span class="lg">Rate</span> at 1/8 for a faster pulse.</li>
+          <li>Slide <span class="lg">Depth</span> for how far it dips and turn <span class="lg">Release</span> for how long it takes to come back. Try <span class="lg">Rate</span> at 1/8 for a faster pulse.</li>
         </ol>
         <p>To duck under a real signal, such as a kick or a voice, switch to <span class="key">Key</span>, send that signal to Ducker's sidechain (see <a href="#routing">Routing the key</a>) and set <span class="lg">Threshold</span> so the KEY light comes on with it.</p>
       </section>
@@ -470,7 +485,7 @@ footer { margin-top: 36px; display: flex; flex-wrap: wrap; justify-content: spac
           <table class="spec">
             <thead><tr><th scope="col">Control</th><th scope="col">Range (default)</th><th scope="col">What it does</th></tr></thead>
             <tbody>
-              <tr><td class="name">Duck key</td><td class="range">on / off (off)</td><td>The big key under the lights. Press it and the sound ducks, whatever the source, for as long as it stays in; its lamp is lit and its legend reads <span class="win">Ducking</span>. Like a radio desk's talkover.</td></tr>
+              <tr><td class="name">Duck key</td><td class="range">on / off (off)</td><td>The long key at the end of the Source row. Press it and the sound ducks, whatever the source, for as long as it stays in; its lamp is lit and its legend reads <span class="win">Ducking</span>. Like a radio desk's talkover.</td></tr>
               <tr><td class="name">Source</td><td class="range">Key / Sync (Key)</td><td>What triggers the duck: the sidechain key, or the host's beat. See <a href="#sources">Key or sync</a>.</td></tr>
               <tr><td class="name">Threshold</td><td class="range">-60 – 0 dB (-30 dB)</td><td>How loud the key has to be to duck the sound. Key only.</td></tr>
               <tr><td class="name">Rate</td><td class="range">1/1 – 1/16 (1/4)</td><td>How often the beat ducks the sound: every whole note, half, quarter, eighth or sixteenth. Sync only.</td></tr>
@@ -481,7 +496,7 @@ footer { margin-top: 36px; display: flex; flex-wrap: wrap; justify-content: spac
             </tbody>
           </table>
         </div>
-        <p>The gain moves in a straight line in decibels, so a duck sounds like a fader pulled down and pushed back up. Turning Depth while the sound is ducked glides to the new depth instead of jumping.</p>
+        <p>The gain moves in a straight line in decibels, so a duck sounds like a fader pulled down and pushed back up. Moving Depth while the sound is ducked glides to the new depth instead of jumping.</p>
         <p>In your DAW's automation lists the parameters are called <strong>Duck</strong>, <strong>Source</strong>, <strong>Threshold</strong>, <strong>Depth</strong>, <strong>Attack</strong>, <strong>Hold</strong>, <strong>Release</strong> and <strong>Rate</strong>, and every one of them can be automated.</p>
       </section>
 
@@ -490,15 +505,29 @@ footer { margin-top: 36px; display: flex; flex-wrap: wrap; justify-content: spac
         <i class="s tl"></i><i class="s tr"></i><i class="s bl"></i><i class="s br"></i>
         <div class="unit-head"><span class="unit-num">04</span><h2 id="h-reading">Reading the panel</h2></div>
         <div class="groove"></div>
-        <h3 style="margin-top:0">The gain meter</h3>
-        <p>The LED meter under <span class="lg">Gain</span> shows the last second and a half of ducking, the newest on the right. Each column hangs down from the top as far as the sound was ducked at that moment: a full column is the whole Depth. The segments are green, then amber past 60% of the way down, then red past 85%. The readout above it is the gain right now.</p>
+        <h3 style="margin-top:0">The window</h3>
+        <p>The big window under the lights moves as hard as Ducker is ducking: a gentle duck barely stirs it, a deep one hits the whole panel. It has two faces, chosen with the <span class="key">Press</span> and <span class="key">Quake</span> keys at the right of the lights. The face is saved with your project but not in presets, and a new Ducker opens on The Press. Whichever face you pick, the controls work the same.</p>
+        <div class="modes">
+          <div class="mode">
+            <span class="key">Press</span>
+            <p class="where">The default · a hydraulic ram</p>
+            <p>The LED columns along the bottom are your sound's level going in, before the duck, the newest on the right. The ram over them comes down as far as the sound is ducked: parked at the top when nothing's happening, all the way down on the columns at 48 dB. Wherever it lands on a column, the column is crushed and turns red.</p>
+            <p>A hard, sudden duck slams it down: the ram bounces, throws sparks and shakes the panel.</p>
+          </div>
+          <div class="mode">
+            <span class="key">Quake</span>
+            <p class="where">Possessed · an LED seismograph</p>
+            <p>The trace scribbles as wide as the duck is deep, the newest on the right, and the panel itself is possessed: it shakes, its screws spin loose, the letters of the name rattle, and the knobs and keys twitch.</p>
+            <p>Nothing is really loose. Every control still does what you set, and the panel settles as soon as the ducking eases.</p>
+          </div>
+        </div>
 
         <h3>The lights</h3>
         <div class="table-wrap">
           <table class="spec">
             <thead><tr><th scope="col">Light</th><th scope="col">Its readout</th><th scope="col">When it's lit</th></tr></thead>
             <tbody>
-              <tr><td class="name"><span class="led green"></span>KEY</td><td class="range">The key's level</td><td>In Key, while the key is over the threshold.</td></tr>
+              <tr><td class="name"><span class="led green"></span>KEY</td><td class="range">None: see the key meter</td><td>In Key, while the key is over the threshold.</td></tr>
               <tr><td class="name"><span class="led red"></span>DCK</td><td class="range">The gain now</td><td>Whenever the sound is turned down, from any source.</td></tr>
               <tr><td class="name"><span class="led blue"></span>BPM</td><td class="range">The host's tempo</td><td>In Sync, a flash on each division of the beat.</td></tr>
             </tbody>
@@ -592,7 +621,7 @@ footer { margin-top: 36px; display: flex; flex-wrap: wrap; justify-content: spac
         <i class="s tl"></i><i class="s tr"></i><i class="s bl"></i><i class="s br"></i>
         <div class="unit-head"><span class="unit-num">08</span><h2 id="h-look">Appearance</h2></div>
         <div class="groove"></div>
-        <p>The theme switch at the right of the header sets the look: <span class="lg">Light</span> (brushed aluminium), <span class="lg">Dark</span> (black anodised) or <span class="lg">Auto</span>, which follows your computer's setting. The choice is shared by every Zanders plug-in.</p>
+        <p>The <span class="key">Press</span> and <span class="key">Quake</span> keys pick the face: see <a href="#reading">Reading the panel</a>. The theme switch at the right of the header sets the look: <span class="lg">Light</span> (brushed aluminium), <span class="lg">Dark</span> (black anodised) or <span class="lg">Auto</span>, which follows your computer's setting. The choice is shared by every Zanders plug-in.</p>
         <p>The window can be resized: drag its corner and the whole panel scales up, to twice its size, keeping its shape.</p>
       </section>
 
@@ -614,9 +643,10 @@ footer { margin-top: 36px; display: flex; flex-wrap: wrap; justify-content: spac
             <thead><tr><th scope="col">Problem</th><th scope="col">What to do</th></tr></thead>
             <tbody>
               <tr><td><strong>Ducker doesn't appear in my DAW</strong></td><td>Restart the DAW or run its plug-in scan again. Check that the plug-in is in its folder under Installing.</td></tr>
-              <tr><td><strong>Key does nothing</strong></td><td>Check that the KEY readout moves when the key plays. If it stays at -INF, the sidechain isn't routed: see <a href="#routing">Routing the key</a>. If it moves but the light stays off, lower Threshold.</td></tr>
+              <tr><td><strong>Key does nothing</strong></td><td>Check that the key meter over Threshold moves when the key plays. If it stays dark, the sidechain isn't routed: see <a href="#routing">Routing the key</a>. If it moves but the light stays off, lower Threshold.</td></tr>
               <tr><td><strong>Sync doesn't duck on the beat</strong></td><td>Ducker follows your DAW's position while it plays. If the ducks drift, check that the project's tempo is what you expect: the BPM readout shows what Ducker is getting.</td></tr>
               <tr><td><strong>The sound flutters on a sustained key</strong></td><td>Raise Hold, or lower Threshold so the key sits well over it.</td></tr>
+              <tr><td><strong>The panel shakes too much</strong></td><td>It shakes as hard as it ducks, so a deep Depth with a fast Attack hits it hardest. Choose <span class="key">Press</span> for the calmer face; there the panel only moves on hard hits.</td></tr>
               <tr><td><strong>Loading a preset released the DUCK key</strong></td><td>It doesn't: a preset never changes the DUCK key. Check for automation on the <strong>Duck</strong> parameter.</td></tr>
               <tr><td><strong>I want the factory presets back</strong></td><td>Click FOLDER in the presets panel and delete the hidden <code>.factory-presets-1</code> file there. The six presets come back the next time you open the panel.</td></tr>
             </tbody>
@@ -630,30 +660,26 @@ footer { margin-top: 36px; display: flex; flex-wrap: wrap; justify-content: spac
 
 <script>
 (function () {
-  // The gain meter: 46 columns of 13 segments, hanging from the top.
-  var COLS = 46, ROWS = 13;
-  var meter = document.getElementById('meter');
+  // The Press: 16 columns of the sound's level, and the ram over them.
+  var COLS = 16, TALLEST = 76;
+  var meter = document.getElementById('meter'), bedEl = document.getElementById('bed');
+  var ramEl = document.getElementById('ram'), rodEl = document.getElementById('rod');
   var cols = [];
-  for (var c = 0; c < COLS; c++) {
-    var col = document.createElement('div');
-    col.className = 'col';
-    var segs = [];
-    for (var r = 0; r < ROWS; r++) { var seg = document.createElement('i'); col.appendChild(seg); segs.push(seg); }
-    meter.appendChild(col);
-    cols.push(segs);
-  }
-  function zone(u) { return u < 0.6 ? 'low' : (u < 0.85 ? 'mid' : 'high'); }
+  for (var c = 0; c < COLS; c++) { var col = document.createElement('i'); bedEl.appendChild(col); cols.push(col); }
+  function zone(u) { return u < 0.5 ? 'low' : (u < 0.8 ? 'mid' : 'high'); }
 
   var duckKey = document.getElementById('duck'), duckText = document.getElementById('duck-text');
   var sourceKeys = document.querySelectorAll('[data-source]');
   var depthInput = document.getElementById('depth'), releaseInput = document.getElementById('release');
   var led = { key: document.getElementById('led-key'), dck: document.getElementById('led-dck'), bpm: document.getElementById('led-bpm') };
-  var ro = { gain: document.getElementById('ro-gain'), key: document.getElementById('ro-key'), dck: document.getElementById('ro-dck') };
+  var ro = { gain: document.getElementById('ro-gain'), dck: document.getElementById('ro-dck') };
 
   // The same envelope as the plug-in: attack, hold, release, straight in dB.
   var bpm = 120, attack = 0.002, hold = 0.0, threshold = -30;
-  var state = { sync: true, manual: false, duck: 0, holdLeft: 0, beat: 0, history: [], keyDb: -60, keyOpen: false };
-  for (var h = 0; h < COLS; h++) state.history.push(0);
+  var state = { sync: true, manual: false, duck: 0, holdLeft: 0, beat: 0, history: [], keyDb: -60, keyOpen: false, time: 0 };
+  for (var h = 0; h < COLS; h++) state.history.push(0.3);
+  // How hard it is pressing (48 dB is all the way), and the jolt each new duck gives the panel.
+  var motion = { intensity: 0, last: 0, energy: 0 };
 
   function ledLevel(on, x) { return on ? Math.min(1, 0.2 + 1.6 * Math.max(0, Math.min(1, x))) : 0; }
   function fmtDb(db) { return (Math.abs(db) < 0.05 ? '0.0' : db.toFixed(1)) + ' dB'; }
@@ -679,40 +705,53 @@ footer { margin-top: 36px; display: flex; flex-wrap: wrap; justify-content: spac
   function draw(now) {
     var depth = +depthInput.value;
     var gain = -state.duck * depth;
+    var I = motion.intensity, E = motion.energy;
+    var room = meter.clientHeight - 6;
+    var top = 4 + I * (room - 2 - 24 - 4) - E * Math.random() * 8;
+    var bottom = top + 24, space = Math.max(3, room - bottom - 2);
     for (var c = 0; c < COLS; c++) {
-      var lit = Math.ceil(state.history[c] * ROWS - 0.25);
-      for (var r = 0; r < ROWS; r++) {
-        var u = r / (ROWS - 1), on = r < lit;
-        cols[c][r].style.background = 'var(--meter-' + zone(u) + (on ? '' : '-off') + ')';
-      }
+      var h = state.history[c] * TALLEST, crushed = h > space;
+      var colour = crushed ? 'var(--led-red)' : 'var(--meter-' + zone(h / TALLEST) + ')';
+      cols[c].style.height = Math.min(h, space).toFixed(1) + 'px';
+      cols[c].style.background = 'repeating-linear-gradient(to top, ' + colour + ' 0 3px, transparent 3px 5px)';
+      cols[c].style.filter = crushed ? 'drop-shadow(0 0 3px var(--led-red))' : '';
     }
+    ramEl.style.top = top.toFixed(1) + 'px';
+    rodEl.style.height = (top + 2).toFixed(1) + 'px';
+    var A = E + 0.22 * I, j = function () { return Math.random() * 2 - 1; };
+    meter.style.transform = A > 0.02 ? 'translate(' + (j() * A * 3).toFixed(2) + 'px,' + (j() * A * 3).toFixed(2) + 'px) rotate(' + (j() * A * 0.6).toFixed(2) + 'deg)' : '';
     var flash = state.sync ? Math.max(0, 1 - now.into * 3) : 0;
     led.key.style.setProperty('--b', ledLevel(state.keyOpen, (state.keyDb - threshold) / 24).toFixed(3));
     led.dck.style.setProperty('--b', ledLevel(state.duck > 0.001, state.duck).toFixed(3));
     led.bpm.style.setProperty('--b', (ledLevel(state.sync, flash) * flash).toFixed(3));
     ro.gain.textContent = fmtDb(gain);
     ro.dck.textContent = fmtDb(gain);
-    ro.key.textContent = state.keyDb <= -59.95 ? '-INF' : fmtDb(state.keyDb);
     document.getElementById('depth-val').textContent = depth.toFixed(1) + ' dB';
     document.getElementById('release-val').textContent = releaseInput.value + ' ms';
   }
 
-  var last = null, sinceColumn = 0, deepest = 0, now = { into: 0 };
+  var last = null, sinceColumn = 0, now = { into: 0 };
   function tick(t) {
     var dt = last === null ? 0 : Math.min(0.1, (t - last) / 1000);
     last = t;
     // Small steps, so a 2 ms attack is followed faithfully.
-    for (var left = dt; left > 0; left -= 0.001) {
+    for (var left = dt; left > 0; left -= 0.001)
       now = step(Math.min(0.001, left));
-      deepest = Math.max(deepest, state.duck);
-    }
+
+    // The sound going in: a pad that swells and falls, before the duck.
+    state.time += dt;
     sinceColumn += dt;
-    if (sinceColumn >= 1.5 / COLS) {
+    if (sinceColumn >= 0.05) {
       sinceColumn = 0;
+      var t = state.time, n = state.history.length;
       state.history.shift();
-      state.history.push(deepest);
-      deepest = state.duck;
+      state.history.push(0.35 + 0.6 * Math.abs(Math.sin(t * 2.3 + n) * Math.sin(t * 0.7)));
     }
+
+    var gainDb = state.duck * +depthInput.value;
+    motion.intensity = Math.min(1, Math.pow(gainDb / 48, 1.25));
+    motion.energy = Math.min(1.5, motion.energy * 0.88 + Math.max(0, motion.intensity - motion.last) * 1.8);
+    motion.last = motion.intensity;
     draw(now);
     requestAnimationFrame(tick);
   }

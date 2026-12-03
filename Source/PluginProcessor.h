@@ -70,6 +70,14 @@ public:
     float getKeyDb() const noexcept      { return engine.getKeyDb(); }
     bool  isKeyOpen() const noexcept     { return engine.isKeyOpen(); }
     float getPulsePhase() const noexcept { return engine.getPulsePhase(); }
+    float getInputDb() const noexcept    { return engine.getInputDb(); }
+
+    /** Which face the editor shows: The Press, or Possessed. It isn't a
+        parameter and no preset holds it: it rides on the plug-in's state, so
+        it comes back with the project. Message thread only. */
+    enum class Face { press, possessed };
+    Face getFace() const;
+    void setFace (Face);
 
     /** The host's tempo as last seen, for the face. */
     float getTempo() const noexcept { return tempoPublished.load (std::memory_order_relaxed); }

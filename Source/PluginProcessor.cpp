@@ -202,6 +202,22 @@ Zanders::PresetManager::Config DuckerAudioProcessor::presetConfig()
     return config;
 }
 
+namespace
+{
+    const juce::Identifier faceId { "face" };
+    constexpr const char* possessedName = "possessed";
+}
+
+DuckerAudioProcessor::Face DuckerAudioProcessor::getFace() const
+{
+    return apvts.state.getProperty (faceId).toString() == possessedName ? Face::possessed : Face::press;
+}
+
+void DuckerAudioProcessor::setFace (Face face)
+{
+    apvts.state.setProperty (faceId, face == Face::possessed ? possessedName : "press", nullptr);
+}
+
 juce::AudioProcessorEditor* DuckerAudioProcessor::createEditor()
 {
     return new DuckerAudioProcessorEditor (*this); // NOSONAR: JUCE takes ownership of the raw pointer it asks for

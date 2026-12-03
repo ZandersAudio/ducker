@@ -39,21 +39,35 @@ stopped it keeps time on its own at the host's tempo (120 BPM in the standalone 
 The editor uses the **Zanders Plugins Designs** rack look shared by every Zanders
 plugin: a brushed-aluminium faceplate (black anodised in dark mode) with corner
 screws and engraved legends. Top to bottom: the wordmark, the preset window and the
-**Light / Dark / Auto** theme switch; the **GAIN** LED meter, whose columns hang
-from the top as far as the sound was ducked over the last 1.5 s; an LED strip
-(**KEY** green = the key over the threshold, **DCK** red = ducking, **BPM** blue = a
-flash on each Sync division); the latching **DUCK** key; the **Source** keys (Key /
-Sync); the key's level meter lined up over the **Threshold** fader; the **Rate**
-fader; and the **Depth / Attack / Hold / Release** knobs. The fader the source isn't
-using sits back. Auto follows the computer's dark-mode setting; the choice is saved
-once per user and shared by every Zanders plugin.
+**Light / Dark / Auto** theme switch; an LED strip (**KEY** green = the key over the
+threshold, **DCK** red = ducking, with the gain, **BPM** blue = a flash on each Sync
+division, with the host's tempo) and the **PRESS / QUAKE** face keys; the window;
+the **Depth** fader; the key's level meter lined up over the **Threshold** fader, and
+the **Rate** fader; the **Source** keys (Key / Sync) and the latching **DUCK** key;
+and the **Attack / Hold / Release** knobs. The fader the source isn't using sits
+back.
+
+The window moves as hard as Ducker ducks (`intensity = (gain dB / 48)^1.25`, plus a
+jolt on each new duck that rings down), so a gentle duck barely stirs it and a deep
+one shakes the whole faceplate. It has two faces:
+
+- **The Press** (default): a hydraulic ram comes down on a bed of LED columns (the
+  input's level, before the duck) as far as the sound is ducked, crushing them red;
+  on a hard hit it bounces, throws sparks and shakes the plate.
+- **Possessed** (QUAKE): an LED seismograph scribbles as wide as the duck is deep
+  while the faceplate shakes, its screws spin loose, the name's letters rattle and
+  the knobs and keys twitch.
+
+The face is a property on the state tree (`face`), not a parameter: it is saved with
+the project, but not in presets or automation. Auto follows the computer's dark-mode
+setting; the theme choice is saved once per user and shared by every Zanders plugin.
 
 Everything is drawn with native JUCE (`paint()` + a custom `LookAndFeel`). The
 design-system parts live in the plugin-neutral [`Source/Zanders/`](Source/Zanders/)
 module (shared with every Zanders plug-in); a 60 Hz timer reads the engine's
-published duck, gain, key level and beat to drive the meters and LEDs. The two UI
-fonts (Barlow Condensed + IBM Plex Mono, both OFL) are embedded as `BinaryData`:
-see [`Fonts/`](Fonts/). The window is 360 × 570 and scales proportionally up to 2×.
+published duck, gain, input level, key level and beat to drive the window, the key
+meter and the LEDs. The two UI fonts (Barlow Condensed + IBM Plex Mono, both OFL) are embedded as `BinaryData`:
+see [`Fonts/`](Fonts/). The window is 360 × 664 and scales proportionally up to 2×.
 
 ## Presets
 

@@ -34,6 +34,8 @@ constexpr double sr = 48000.0;
 float dbToGain (float db) { return std::pow (10.0f, db / 20.0f); }
 float gainToDb (float g)  { return 20.0f * std::log10 (juce::jmax (1.0e-9f, g)); }
 
+bool approx (float a, float b, float tolerance = 1.0e-3f) { return std::abs (a - b) <= tolerance; }
+
 int samples (double ms) { return (int) std::lround (ms * 0.001 * sr); }
 
 /** Runs `n` samples of a constant 1.0 through the engine, keyed by a constant
@@ -419,6 +421,35 @@ void testReset()
 }
 }
 
+/** The face's reading of the input: its peak over the block, before the duck. */
+static void testInputLevel()
+{
+    std::printf ("Input level for the face:\n");
+    DuckerEngine engine;
+    setUp (engine);
+    check (approx (engine.getInputDb(), DuckerEngine::kFloorDb), "silent before anything has played");
+
+    juce::AudioBuffer<float> buffer (2, 256);
+    buffer.clear();
+    buffer.setSample (1, 100, -0.5f);   // one sample, on the right, at -6 dBFS
+    engine.process (buffer, nullptr);
+    check (approx (engine.getInputDb(), -6.02f, 0.05f), "a block's peak on either channel, in dBFS");
+
+    engine.setManualDuck (true);
+    juce::AudioBuffer<float> loud (2, 256);
+    for (int i = 0; i < 40; ++i)
+    {
+        for (int ch = 0; ch < 2; ++ch)
+            juce::FloatVectorOperations::fill (loud.getWritePointer (ch), 1.0f, 256);
+        engine.process (loud, nullptr);   // ducks it in place
+    }
+    check (engine.getGainDb() < -11.0f && approx (engine.getInputDb(), 0.0f, 0.01f), "read before the duck, not after");
+
+    buffer.clear();
+    engine.process (buffer, nullptr);
+    check (approx (engine.getInputDb(), DuckerEngine::kFloorDb), "and back to the floor in silence");
+}
+
 int main()
 {
     testUnityPassthrough();
@@ -434,6 +465,7 @@ int main()
     testBoundedAndRepeatable();
     testNonFiniteSettingsIgnored();
     testReset();
+    testInputLevel();
 
     std::printf ("\n%s (%d failure%s)\n",
                  failures == 0 ? "ALL PASSED" : "FAILED",

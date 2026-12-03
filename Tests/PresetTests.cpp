@@ -14,6 +14,7 @@
 
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include <functional>
 
 #include <algorithm>
 #include <cmath>
@@ -311,7 +312,7 @@ void testFactoryRetry (const juce::File& root)
 
 // Pro Tools won't make its plug-in window narrower than its own header, so the
 // AAX opens wide enough to fill it, in the same shape, and can't be made
-// narrower; every other format keeps the 360 x 570 design size as its least.
+// narrower; every other format keeps the 360 x 664 design size as its least.
 void testProToolsEditorSize (const juce::File& folder)
 {
     std::printf ("Editor size in Pro Tools:\n");
@@ -322,18 +323,18 @@ void testProToolsEditorSize (const juce::File& folder)
     aax.getPresets().setFolder (folder);
     std::unique_ptr<juce::AudioProcessorEditor> editor (aax.createEditor());
 
-    check (editor->getWidth() == 456 && editor->getHeight() == 722, "an AAX editor opens at 456 x 722");
-    editor->setBoundsConstrained ({ 0, 0, 360, 570 });   // as a drag of the resize corner would
-    check (editor->getWidth() == 456 && editor->getHeight() == 722, "an AAX editor can't be made narrower than Pro Tools' header");
-    editor->setBoundsConstrained ({ 0, 0, 720, 1140 });
-    check (editor->getWidth() == 720 && editor->getHeight() == 1140, "an AAX editor still grows to twice the design size");
+    check (editor->getWidth() == 456 && editor->getHeight() == 841, "an AAX editor opens at 456 x 841");
+    editor->setBoundsConstrained ({ 0, 0, 360, 664 });   // as a drag of the resize corner would
+    check (editor->getWidth() == 456 && editor->getHeight() == 841, "an AAX editor can't be made narrower than Pro Tools' header");
+    editor->setBoundsConstrained ({ 0, 0, 720, 1328 });
+    check (editor->getWidth() == 720 && editor->getHeight() == 1328, "an AAX editor still grows to twice the design size");
 
     juce::AudioProcessor::setTypeOfNextNewPlugin (juce::AudioProcessor::wrapperType_VST3);
     DuckerAudioProcessor vst3;
     juce::AudioProcessor::setTypeOfNextNewPlugin (juce::AudioProcessor::wrapperType_Undefined);
     vst3.getPresets().setFolder (folder);
     std::unique_ptr<juce::AudioProcessorEditor> other (vst3.createEditor());
-    check (other->getWidth() == 360 && other->getHeight() == 570, "other formats still open at the 360 x 570 design size");
+    check (other->getWidth() == 360 && other->getHeight() == 664, "other formats still open at the 360 x 664 design size");
 }
 
 void testEditor (DuckerAudioProcessor& p)
@@ -341,7 +342,7 @@ void testEditor (DuckerAudioProcessor& p)
     std::printf ("Preset window and panel:\n");
     auto& presets = p.getPresets();
     std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
-    editor->setSize (360, 570);
+    editor->setSize (360, 664);
 
     auto* window = findChild<Zanders::PresetWindow> (*editor);
     check (window != nullptr && window->isVisible(), "the header has a preset window");
@@ -351,9 +352,9 @@ void testEditor (DuckerAudioProcessor& p)
     const auto b = window->getBounds();
     check (b.getHeight() == 18 && b.getX() > 26 + 100 && b.getRight() <= 360 - 26 - 41 - 8 && b.getY() >= 26 && b.getBottom() <= 46,
            "18 px tall, between the wordmark and the theme switch");
-    editor->setSize (720, 1140);
+    editor->setSize (720, 1328);
     check (window->getHeight() == 36, "it scales with the face");
-    editor->setSize (360, 570);
+    editor->setSize (360, 664);
 
     presets.loadInit();
     window->refresh();
@@ -484,7 +485,7 @@ void testEditor (DuckerAudioProcessor& p)
     // Paint everything once, in a host's size and twice that.
     for (const int width : { 360, 720 })
     {
-        editor->setSize (width, width * 19 / 12);
+        editor->setSize (width, width * 83 / 45);
         juce::Image image (juce::Image::ARGB, editor->getWidth(), editor->getHeight(), true, juce::SoftwareImageType());
         juce::Graphics g (image);
         editor->paintEntireComponent (g, true);
@@ -495,6 +496,60 @@ void testEditor (DuckerAudioProcessor& p)
     pump();
     pump();
     check (window->getPanel() == nullptr, "Escape closes the panel");
+}
+// The face: The Press or Possessed, picked on the plate. Not a parameter and
+// in no preset: it comes back with the project, and a preset leaves it be.
+void testFace (DuckerAudioProcessor& p)
+{
+    std::printf ("Face:\n");
+    using Face = DuckerAudioProcessor::Face;
+    p.setFace (Face::press);
+    std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
+
+    KeyPair* faceKeys = nullptr;
+    std::function<void (juce::Component&)> find = [&] (juce::Component& c)
+    {
+        for (auto* child : c.getChildren())
+        {
+            if (auto* pair = dynamic_cast<KeyPair*> (child); pair != nullptr && pair->getName() == "Face")
+                faceKeys = pair;
+            find (*child);
+        }
+    };
+    find (*editor);
+    check (faceKeys != nullptr && faceKeys->isVisible() && ! faceKeys->getToggleState(), "the face keys are on the plate, PRESS lit");
+    if (faceKeys == nullptr)
+        return;
+
+    faceKeys->triggerClick();
+    pump();
+    check (p.getFace() == Face::possessed, "QUAKE turns the face to Possessed");
+    check (p.getApvts().getParameter ("face") == nullptr, "  without being a parameter");
+
+    juce::MemoryBlock saved;
+    p.getStateInformation (saved);
+    p.setFace (Face::press);
+    p.setStateInformation (saved.getData(), (int) saved.getSize());
+    check (p.getFace() == Face::possessed, "it comes back with the project");
+
+    p.getPresets().load (p.getPresets().fileFor ("Voice Over"));
+    check (p.getFace() == Face::possessed, "a preset leaves it as it was");
+
+    for (int tick = 0; tick < 3; ++tick)
+        pump();
+    for (const int width : { 360, 720 })
+    {
+        editor->setSize (width, width * 83 / 45);
+        juce::Image image (juce::Image::ARGB, editor->getWidth(), editor->getHeight(), true, juce::SoftwareImageType());
+        juce::Graphics g (image);
+        editor->paintEntireComponent (g, true);
+        check (image.getPixelAt (width / 2, width / 2).getAlpha() > 0, "Possessed paints at " + std::to_string (width) + " px");
+    }
+
+    p.setFace (Face::press);
+    pump();
+    pump();
+    check (! faceKeys->getToggleState(), "the keys follow a face set from elsewhere");
 }
 }
 
@@ -516,6 +571,7 @@ int main()
         testUserPresets (p, root);
         testStateWhileLoading (p);
         testEditor (p);
+        testFace (p);
     }
     testFactoryRetry (root);
     testProToolsEditorSize (root.getChildFile ("SizePresets"));
