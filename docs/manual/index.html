@@ -1,0 +1,756 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Ducker User Manual</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:ital,wght@0,400;0,500;0,600;1,400&family=IBM+Plex+Mono:wght@500&display=swap">
+<style>
+/* Layout: the page is a rack; each chapter is a faceplate screwed into it, with a contents rail on the left. */
+:root {
+  --rack: #2b2d31; --rack-rail: #3a3d42; --rack-ink: #d9dce0; --rack-ink-muted: #a3a9b1;
+  --plate-top: #dcdfe3; --plate-mid: #c6cacf; --plate-bottom: #b4b8be; --plate-edge: #8f9399;
+  --brush-light: rgba(255,255,255,0.06); --brush-dark: rgba(0,0,0,0.035);
+  --bevel-light: rgba(255,255,255,0.6); --groove-line: rgba(0,0,0,0.18);
+  --ink-strong: #1d1f23; --ink: #26292e; --ink-muted: #3d4148; --brand-red: #9e2a18;
+  --key-top: #3d3f44; --key-bottom: #1c1d20; --key-edge: #0d0e10; --key-legend: #efe9d6;
+  --window: #1b1c1f; --meter-window: #131416;
+  --screw-hi: #f6f7f8; --screw-mid: #9a9ea4; --screw-lo: #63676c; --screw-slot: #4b4e53;
+  --led-socket: #2a2b2e; --led-green: #39d353; --led-blue: #3fa9ff; --led-red: #ff4a3a; --led-amber: #ffb020; --led-status: #5cff6e;
+  --meter-low: #46e05a; --meter-mid: #ffbf2e; --meter-high: #ff4936;
+  --meter-low-off: #1f3322; --meter-mid-off: #3a3120; --meter-high-off: #3a2220;
+  --shadow-key: inset 0 1px 0 rgba(255,255,255,0.14), 0 1px 0 rgba(255,255,255,0.6), 0 2px 3px rgba(0,0,0,0.3);
+  --shadow-key-down: inset 0 1px 3px rgba(0,0,0,0.7), 0 1px 0 rgba(255,255,255,0.6);
+  --shadow-recess: inset 0 1px 3px rgba(0,0,0,0.9), 0 1px 0 rgba(255,255,255,0.6);
+  --shadow-meter: inset 0 2px 6px rgba(0,0,0,0.85), 0 1px 0 rgba(255,255,255,0.65);
+  --shadow-engrave: 0 1px 0 rgba(255,255,255,0.55);
+  --shadow-unit: 0 1px 0 rgba(255,255,255,0.08), 0 10px 24px rgba(0,0,0,0.45);
+
+  --font-legend: "Barlow Condensed", "Arial Narrow", sans-serif;
+  --font-body: "Barlow", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --rack: #0b0c0d; --rack-rail: #1a1b1e; --rack-ink: #d9dce0; --rack-ink-muted: #9aa0a8;
+    --plate-top: #2e3034; --plate-mid: #1f2124; --plate-bottom: #17181b; --plate-edge: #0b0c0d;
+    --brush-light: rgba(255,255,255,0.025); --brush-dark: rgba(0,0,0,0.12);
+    --bevel-light: rgba(255,255,255,0.07); --groove-line: rgba(0,0,0,0.55);
+    --ink-strong: #eef0f2; --ink: #d9dce0; --ink-muted: #9aa0a8; --brand-red: #ff6a52;
+    --key-top: #4b4e54; --key-bottom: #2a2c30; --key-edge: #060708;
+    --window: #0c0d0e; --meter-window: #0a0b0c;
+    --screw-hi: #a3a7ad; --screw-mid: #55585d; --screw-lo: #2a2c2f; --screw-slot: #18191b;
+    --led-socket: #0b0c0d;
+    --meter-low-off: #18261a; --meter-mid-off: #2b2518; --meter-high-off: #2b1a18;
+    --shadow-key: inset 0 1px 0 rgba(255,255,255,0.18), 0 1px 0 rgba(255,255,255,0.06), 0 2px 4px rgba(0,0,0,0.6);
+    --shadow-key-down: inset 0 1px 3px rgba(0,0,0,0.9), 0 1px 0 rgba(255,255,255,0.06);
+    --shadow-recess: inset 0 1px 3px rgba(0,0,0,0.95), 0 1px 0 rgba(255,255,255,0.08);
+    --shadow-meter: inset 0 2px 6px rgba(0,0,0,0.95), 0 1px 0 rgba(255,255,255,0.07);
+    --shadow-engrave: 0 -1px 0 rgba(0,0,0,0.6);
+    --shadow-unit: 0 0 0 1px rgba(255,255,255,0.04), 0 10px 24px rgba(0,0,0,0.7);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --rack: #0b0c0d; --rack-rail: #1a1b1e; --rack-ink: #d9dce0; --rack-ink-muted: #9aa0a8;
+  --plate-top: #2e3034; --plate-mid: #1f2124; --plate-bottom: #17181b; --plate-edge: #0b0c0d;
+  --brush-light: rgba(255,255,255,0.025); --brush-dark: rgba(0,0,0,0.12);
+  --bevel-light: rgba(255,255,255,0.07); --groove-line: rgba(0,0,0,0.55);
+  --ink-strong: #eef0f2; --ink: #d9dce0; --ink-muted: #9aa0a8; --brand-red: #ff6a52;
+  --key-top: #4b4e54; --key-bottom: #2a2c30; --key-edge: #060708;
+  --window: #0c0d0e; --meter-window: #0a0b0c;
+  --screw-hi: #a3a7ad; --screw-mid: #55585d; --screw-lo: #2a2c2f; --screw-slot: #18191b;
+  --led-socket: #0b0c0d;
+  --meter-low-off: #18261a; --meter-mid-off: #2b2518; --meter-high-off: #2b1a18;
+  --shadow-key: inset 0 1px 0 rgba(255,255,255,0.18), 0 1px 0 rgba(255,255,255,0.06), 0 2px 4px rgba(0,0,0,0.6);
+  --shadow-key-down: inset 0 1px 3px rgba(0,0,0,0.9), 0 1px 0 rgba(255,255,255,0.06);
+  --shadow-recess: inset 0 1px 3px rgba(0,0,0,0.95), 0 1px 0 rgba(255,255,255,0.08);
+  --shadow-meter: inset 0 2px 6px rgba(0,0,0,0.95), 0 1px 0 rgba(255,255,255,0.07);
+  --shadow-engrave: 0 -1px 0 rgba(0,0,0,0.6);
+  --shadow-unit: 0 0 0 1px rgba(255,255,255,0.04), 0 10px 24px rgba(0,0,0,0.7);
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 24px; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body {
+  margin: 0;
+  background:
+    repeating-linear-gradient(90deg, rgba(255,255,255,0.015) 0 1px, transparent 1px 3px),
+    var(--rack);
+  color: var(--ink);
+  font: 400 16px/1.6 var(--font-body);
+  -webkit-font-smoothing: antialiased;
+}
+
+.page {
+  max-width: 1120px; margin: 0 auto;
+  padding-block: 40px 56px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.layout { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 36px; align-items: start; }
+main { display: grid; gap: 28px; min-width: 0; }
+
+/* ---- A faceplate (rack unit) ---------------------------------------- */
+.unit {
+  position: relative; min-width: 0;
+  background:
+    repeating-linear-gradient(180deg, var(--brush-light) 0 1px, var(--brush-dark) 1px 2px),
+    linear-gradient(180deg, var(--plate-top), var(--plate-mid) 55%, var(--plate-bottom));
+  border: 1px solid var(--plate-edge);
+  border-radius: 6px;
+  box-shadow: var(--shadow-unit);
+  padding: 34px 44px 38px;
+}
+.s {
+  position: absolute; width: 11px; height: 11px; border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, var(--screw-hi), var(--screw-mid) 55%, var(--screw-lo));
+  box-shadow: 0 1px 0 var(--bevel-light), inset 0 -1px 1px rgba(0,0,0,0.35);
+}
+.s::after {
+  content: ""; position: absolute; left: 1.5px; right: 1.5px; top: 4.5px; height: 2px;
+  background: var(--screw-slot); border-radius: 1px; transform: rotate(var(--r, 35deg));
+}
+.tl { top: 9px; left: 9px; } .tr { top: 9px; right: 9px; --r: -20deg; }
+.bl { bottom: 9px; left: 9px; --r: 70deg; } .br { bottom: 9px; right: 9px; --r: 10deg; }
+
+.unit-head { display: flex; align-items: baseline; gap: 14px; }
+.unit-num { font: 500 12px/1 var(--font-mono); color: var(--ink-muted); letter-spacing: 0.04em; }
+h2 {
+  margin: 0; font: 700 24px/1.15 var(--font-legend); letter-spacing: 0.14em; text-transform: uppercase;
+  color: var(--ink-strong); text-shadow: var(--shadow-engrave); text-wrap: balance;
+}
+h3 {
+  margin: 30px 0 10px; font: 700 15px/1.2 var(--font-legend); letter-spacing: 0.16em; text-transform: uppercase;
+  color: var(--ink-strong); text-shadow: var(--shadow-engrave);
+}
+.groove { height: 2px; margin: 14px 0 20px; border-top: 1px solid var(--groove-line); border-bottom: 1px solid var(--bevel-light); }
+
+.unit p, .unit li { max-width: 66ch; }
+.unit p { margin: 0 0 14px; }
+.unit p:last-child { margin-bottom: 0; }
+.lead { font-size: 18px; line-height: 1.55; color: var(--ink-strong); }
+.unit ul, .unit ol { margin: 0 0 14px; padding-left: 22px; }
+.unit li { margin: 4px 0; }
+.unit li::marker { color: var(--ink-muted); }
+.muted { color: var(--ink-muted); }
+
+/* What you see on the plug-in, as it looks there */
+.key {
+  display: inline-block; padding: 1px 7px 0; margin: 0 1px;
+  font: 600 12px/18px var(--font-legend); letter-spacing: 0.14em; text-transform: uppercase; white-space: nowrap;
+  color: var(--key-legend);
+  background: linear-gradient(180deg, var(--key-top), var(--key-bottom));
+  border: 1px solid var(--key-edge); border-radius: 3px; box-shadow: var(--shadow-key);
+  vertical-align: 1px;
+}
+.win {
+  display: inline-block; padding: 0 7px; margin: 0 1px;
+  font: 600 12px/19px var(--font-legend); letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap;
+  color: var(--key-legend); background: var(--window); border-radius: 2px; box-shadow: var(--shadow-recess);
+  vertical-align: 1px;
+}
+.lg {
+  font-family: var(--font-legend); font-weight: 700; font-size: 1.05em; letter-spacing: 0.07em;
+  text-transform: uppercase; color: var(--ink-strong);
+}
+code, .mono { font: 500 0.86em/1.4 var(--font-mono); color: var(--ink-strong); overflow-wrap: anywhere; }
+
+/* Spec tables: engraved lines, legends left, readouts in mono */
+.table-wrap { overflow-x: auto; margin: 6px 0 16px; }
+table { width: 100%; border-collapse: collapse; font-size: 15px; }
+th {
+  text-align: left; padding: 0 14px 8px 0;
+  font: 600 12px/1.2 var(--font-legend); letter-spacing: 0.16em; text-transform: uppercase; color: var(--ink-muted);
+  border-bottom: 1px solid var(--groove-line);
+}
+td { padding: 11px 14px 11px 0; vertical-align: top; border-bottom: 1px solid var(--groove-line); border-top: 1px solid var(--bevel-light); }
+tr:last-child td { border-bottom: 0; }
+td.name {
+  font: 700 15px/1.35 var(--font-legend); letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--ink-strong); white-space: nowrap; text-shadow: var(--shadow-engrave);
+}
+td.name .led { margin-right: 8px; vertical-align: 0; }
+td.range { font: 500 13px/1.5 var(--font-mono); color: var(--ink-muted); white-space: nowrap; }
+.spec td:last-child { min-width: 220px; }
+/* Every settings table shares its column edges, so the tables line up down the page. */
+.spec { table-layout: fixed; min-width: 560px; }
+.spec th:first-child { width: 24%; }
+.spec:has(th:nth-child(3)) th:nth-child(2) { width: 27%; }
+.spec td.range { white-space: normal; }
+.spec td.name { white-space: normal; }
+.paths td.range { white-space: normal; overflow-wrap: anywhere; min-width: 160px; }
+
+/* LEDs */
+.led {
+  display: inline-block; width: 10px; height: 10px; border-radius: 50%; flex: none;
+  --c: var(--led-amber); --b: 1;
+  background: radial-gradient(circle at 40% 35%, #fff 0 1px, var(--c) 4px);
+  box-shadow: 0 0 calc(8px * var(--b)) color-mix(in srgb, var(--c) calc(var(--b) * 70%), transparent), 0 0 0 1px rgba(0,0,0,0.35);
+  opacity: calc(0.25 + 0.75 * var(--b));
+}
+.led.green { --c: var(--led-green); } .led.blue { --c: var(--led-blue); }
+.led.red { --c: var(--led-red); } .led.status { --c: var(--led-status); }
+
+/* ---- Faceplate opener ------------------------------------------------- */
+.hero { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 40px; align-items: center; padding-top: 40px; padding-bottom: 42px; }
+.wordmark { font: 700 34px/1 var(--font-legend); letter-spacing: 0.04em; margin: 0 0 14px; }
+.wordmark .z { color: var(--ink-strong); text-shadow: var(--shadow-engrave); }
+.wordmark .p { color: var(--brand-red); }
+.badge { margin-bottom: 18px; }
+.badge .win { font-size: 13px; line-height: 22px; padding: 0 10px; letter-spacing: 0.18em; }
+.hero h1 { margin: 0 0 14px; font: 700 40px/1.05 var(--font-legend); letter-spacing: 0.02em; color: var(--ink-strong); text-shadow: var(--shadow-engrave); text-wrap: balance; }
+
+.console { display: grid; gap: 12px; }
+.console-row { display: flex; justify-content: space-between; align-items: baseline; }
+.legend { font: 700 11px/14px var(--font-legend); letter-spacing: 0.16em; text-transform: uppercase; color: var(--ink); text-shadow: var(--shadow-engrave); }
+.readout { font: 500 11px/14px var(--font-mono); color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+
+/* The gain meter: columns of LED segments hanging from the top as far as the
+   signal is ducked, the newest on the right. Each column is a stack of segments. */
+.meter {
+  height: 76px; padding: 7px 8px 6px; border-radius: 4px; background: var(--meter-window); box-shadow: var(--shadow-meter);
+  display: grid; grid-template-columns: repeat(46, 1fr); gap: 2px; align-items: stretch;
+}
+.col { display: grid; grid-template-rows: repeat(13, 1fr); gap: 2px; }
+.col i { display: block; border-radius: 1px; }
+
+/* The key meter, on the Threshold fader's scale. */
+.keymeter {
+  height: 10px; padding: 2px 3px; border-radius: 2px; background: var(--meter-window); box-shadow: var(--shadow-meter);
+  display: grid; grid-template-columns: repeat(40, 1fr); gap: 1.5px;
+}
+.keymeter i { display: block; border-radius: 1px; }
+.strip {
+  display: grid; grid-template-columns: repeat(3, 1fr); padding: 10px 0;
+  border-top: 1px solid var(--groove-line); border-bottom: 1px solid var(--bevel-light);
+  box-shadow: inset 0 -1px 0 var(--groove-line), 0 -1px 0 var(--bevel-light);
+}
+.cell { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.cell .legend { font-size: 12px; letter-spacing: 0.08em; }
+.cell .readout { min-width: 4.2em; }
+
+/* Keys you can press in the demo */
+button.press {
+  appearance: none; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  font: 600 12px/1 var(--font-legend); letter-spacing: 0.14em; text-transform: uppercase;
+  color: var(--key-legend);
+  background: linear-gradient(180deg, var(--key-top), var(--key-bottom));
+  border: 1px solid var(--key-edge); border-radius: 3px; box-shadow: var(--shadow-key);
+  padding: 0 10px; height: 24px;
+}
+button.press[aria-pressed="true"] { background: linear-gradient(180deg, var(--key-bottom), var(--key-top)); box-shadow: var(--shadow-key-down); transform: translateY(1px); }
+button.press:focus-visible { outline: 2px solid var(--led-amber); outline-offset: 2px; }
+button.press.stop { width: 100%; height: 30px; font-size: 13px; letter-spacing: 0.16em; }
+.lamp { width: 10px; height: 3px; border-radius: 1px; background: #2a1a10; box-shadow: inset 0 1px 1px rgba(0,0,0,0.8); flex: none; }
+[aria-pressed="true"] > .lamp { background: var(--led-amber); box-shadow: 0 0 6px rgba(255,176,32,0.8); }
+button.press.small { height: 20px; font-size: 11px; padding: 0 8px; }
+.source-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.source-row .keys { display: flex; gap: 8px; }
+.fader-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; }
+input[type="range"] { width: 100%; accent-color: var(--brand-red); margin: 0; }
+input[type="range"]:focus-visible { outline: 2px solid var(--led-amber); outline-offset: 3px; }
+.hint { font-size: 13px; color: var(--ink-muted); margin: 0; }
+
+/* ---- At a glance ------------------------------------------------------- */
+.three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; margin-top: 4px; }
+.three > div { padding: 4px 18px 0; border-left: 1px solid var(--groove-line); box-shadow: inset 1px 0 0 var(--bevel-light); }
+.three > div:first-child { border-left: 0; box-shadow: none; padding-left: 0; }
+.three .legend { display: flex; align-items: center; gap: 8px; font-size: 13px; margin-bottom: 6px; }
+.three p { font-size: 15px; line-height: 1.5; margin: 0; }
+
+/* ---- Steps ------------------------------------------------------------- */
+ol.steps { list-style: none; padding: 0; margin: 4px 0 18px; display: grid; gap: 14px; counter-reset: step; }
+ol.steps li { position: relative; padding-left: 44px; margin: 0; counter-increment: step; }
+ol.steps li::before {
+  content: counter(step);
+  position: absolute; left: 0; top: 1px;
+  display: grid; place-items: center; width: 26px; height: 22px;
+  font: 600 13px/1 var(--font-mono); color: var(--key-legend);
+  background: linear-gradient(180deg, var(--key-top), var(--key-bottom));
+  border: 1px solid var(--key-edge); border-radius: 3px; box-shadow: var(--shadow-key);
+}
+
+/* ---- Return modes ------------------------------------------------------- */
+.modes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin: 6px 0 18px; }
+.mode {
+  padding: 16px 16px 14px; border-radius: 4px;
+  box-shadow: var(--shadow-recess); background: color-mix(in srgb, var(--plate-bottom) 70%, var(--groove-line));
+}
+.mode .key { margin: 0 0 10px; display: inline-flex; align-items: center; gap: 7px; }
+.mode .where { font: 600 12px/1.3 var(--font-legend); letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-muted); margin: 0 0 6px; }
+.mode p { font-size: 15px; line-height: 1.5; margin: 0 0 8px; }
+.mode p:last-child { margin-bottom: 0; }
+
+/* ---- Callout ------------------------------------------------------------ */
+.note { display: flex; gap: 12px; align-items: baseline; margin: 18px 0 0; padding: 12px 16px; border-radius: 4px; background: var(--window); box-shadow: var(--shadow-recess); color: var(--key-legend); font-size: 15px; }
+.note .led { transform: translateY(1px); }
+.note p { margin: 0; max-width: none; }
+.note .lg { color: var(--key-legend); }
+
+/* ---- Contents rail ------------------------------------------------------ */
+nav.rail { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 24px); }
+.rail-title { font: 700 12px/1 var(--font-legend); letter-spacing: 0.22em; text-transform: uppercase; color: var(--rack-ink-muted); margin: 6px 0 14px; }
+.rail ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.rail a {
+  display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 3px;
+  font: 600 14px/1.2 var(--font-legend); letter-spacing: 0.1em; text-transform: uppercase;
+  color: var(--rack-ink-muted); text-decoration: none;
+}
+.rail a:hover { color: var(--rack-ink); background: var(--rack-rail); }
+.rail a:focus-visible { outline: 2px solid var(--led-amber); outline-offset: 1px; }
+.rail .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--led-socket); box-shadow: inset 0 1px 1px rgba(0,0,0,0.8), 0 1px 0 rgba(255,255,255,0.06); flex: none; }
+.rail a.on { color: var(--rack-ink); }
+.rail a.on .dot { background: radial-gradient(circle at 40% 35%, #fff 0 0.5px, var(--led-amber) 3px); box-shadow: 0 0 7px rgba(255,176,32,0.7); }
+.rail .num { font: 500 11px/1 var(--font-mono); letter-spacing: 0; color: inherit; opacity: 0.7; width: 18px; }
+
+a { color: inherit; }
+.unit a { color: var(--ink-strong); text-decoration-color: var(--brand-red); text-underline-offset: 3px; }
+
+footer { margin-top: 36px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; color: var(--rack-ink-muted); font: 600 12px/1.4 var(--font-legend); letter-spacing: 0.16em; text-transform: uppercase; }
+
+/* ---- Narrow screens ----------------------------------------------------- */
+@media (max-width: 960px) {
+  .layout { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+  nav.rail { position: static; }
+  .rail ol { display: flex; flex-wrap: wrap; gap: 4px; }
+  .rail a { padding: 5px 8px; background: var(--rack-rail); }
+  .hero { grid-template-columns: minmax(0, 1fr); gap: 28px; }
+}
+@media (max-width: 720px) {
+  .unit { padding: 30px 22px 32px; }
+  .three { grid-template-columns: minmax(0, 1fr); row-gap: 18px; }
+  .three > div { border-left: 0; box-shadow: none; padding-left: 0; }
+  .modes { grid-template-columns: minmax(0, 1fr); }
+  .hero h1 { font-size: 32px; }
+  .wordmark { font-size: 28px; }
+  h2 { font-size: 21px; }
+  .spec td:last-child { min-width: 200px; }
+}
+@media (max-width: 600px) {
+  /* Each settings row stacks: name and range on one line, what it does underneath. */
+  .spec { min-width: 0; table-layout: auto; }
+  .spec thead { display: none; }
+  .spec, .spec tbody, .spec td { display: block; width: auto; }
+  .spec tr {
+    display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr); column-gap: 14px; row-gap: 4px; padding: 12px 0;
+    border-bottom: 1px solid var(--groove-line); border-top: 1px solid var(--bevel-light);
+  }
+  .spec tr:last-child { border-bottom: 0; }
+  .spec td { border: 0; padding: 0; min-width: 0; }
+  .spec td:last-child { grid-column: 1 / -1; min-width: 0; }
+  .spec td.range { text-align: right; align-self: baseline; }
+  .rail a { font-size: 12px; padding: 4px 7px; gap: 7px; }
+  .rail .num { width: 14px; }
+}
+@media (max-width: 420px) {
+  .meter { height: 64px; }
+  .cell { gap: 5px; }
+  .cell .readout { min-width: 0; }
+}
+</style>
+
+</head>
+<body>
+<div class="page">
+  <div class="layout">
+    <nav class="rail" aria-label="Contents">
+      <p class="rail-title">Contents</p>
+      <ol>
+        <li><a href="#installing"><span class="dot"></span><span class="num">01</span>Installing</a></li>
+        <li><a href="#quick-start"><span class="dot"></span><span class="num">02</span>Quick start</a></li>
+        <li><a href="#controls"><span class="dot"></span><span class="num">03</span>The controls</a></li>
+        <li><a href="#reading"><span class="dot"></span><span class="num">04</span>Reading the panel</a></li>
+        <li><a href="#sources"><span class="dot"></span><span class="num">05</span>Key or sync</a></li>
+        <li><a href="#routing"><span class="dot"></span><span class="num">06</span>Routing the key</a></li>
+        <li><a href="#presets"><span class="dot"></span><span class="num">07</span>Presets</a></li>
+        <li><a href="#appearance"><span class="dot"></span><span class="num">08</span>Appearance</a></li>
+        <li><a href="#troubleshooting"><span class="dot"></span><span class="num">09</span>Troubleshooting</a></li>
+      </ol>
+    </nav>
+
+    <main>
+      <!-- Opener -->
+      <section class="unit hero" id="top" aria-labelledby="title">
+        <i class="s tl"></i><i class="s tr"></i><i class="s bl"></i><i class="s br"></i>
+        <div>
+          <p class="wordmark"><span class="z">ZANDERS</span> <span class="p">Ducker</span></p>
+          <div class="badge"><span class="win">User manual</span></div>
+          <h1 id="title">Make room, then give it back.</h1>
+          <p class="lead">Ducker turns your sound down whenever something else needs the space: a voice over a music bed, a kick through a bassline. It listens to a sidechain <span class="lg">Key</span>, or ducks in time with your track's tempo on its own with <span class="lg">Sync</span>, and brings the sound back up when it's done.</p>
+        </div>
+        <div class="console" aria-label="Ducker demo">
+          <div class="console-row"><span class="legend">Gain</span><span class="readout" id="ro-gain">0.0 dB</span></div>
+          <div class="meter" id="meter" aria-hidden="true"></div>
+          <div class="strip">
+            <div class="cell"><span class="led green" id="led-key"></span><span class="legend">KEY</span><span class="readout" id="ro-key">-INF</span></div>
+            <div class="cell"><span class="led red" id="led-dck"></span><span class="legend">DCK</span><span class="readout" id="ro-dck">0.0 dB</span></div>
+            <div class="cell"><span class="led blue" id="led-bpm"></span><span class="legend">BPM</span><span class="readout">120.0</span></div>
+          </div>
+          <button class="press stop" id="duck" type="button" aria-pressed="false"><span class="lamp"></span><span id="duck-text">Duck</span></button>
+          <div class="source-row">
+            <span class="legend">Source</span>
+            <span class="keys" role="group" aria-label="Source">
+              <button class="press small" type="button" data-source="key" aria-pressed="false"><span class="lamp"></span>Key</button>
+              <button class="press small" type="button" data-source="sync" aria-pressed="true"><span class="lamp"></span>Sync</button>
+            </span>
+          </div>
+          <div class="fader-row"><label class="legend" for="depth">Depth</label><input type="range" id="depth" min="0" max="48" step="0.5" value="18"><span class="readout" id="depth-val">18.0 dB</span></div>
+          <div class="fader-row"><label class="legend" for="release">Release</label><input type="range" id="release" min="20" max="1000" step="10" value="320"><span class="readout" id="release-val">320 ms</span></div>
+          <p class="hint">Sync ducks on every beat at 120 BPM. Switch to KEY and the demo plays a kick on each beat as the key instead, or hold DUCK to duck by hand.</p>
+        </div>
+      </section>
+
+      <!-- At a glance -->
+      <section class="unit" aria-labelledby="glance">
+        <i class="s tl"></i><i class="s tr"></i><i class="s bl"></i><i class="s br"></i>
+        <div class="unit-head"><span class="unit-num">00</span><h2 id="glance">One envelope, three lights</h2></div>
+        <div class="groove"></div>
+        <p>Ducker has one job: when it's triggered, it turns your sound down by <span class="lg">Depth</span>, over <span class="lg">Attack</span>, keeps it down for <span class="lg">Hold</span> once the trigger has gone, and brings it back up over <span class="lg">Release</span>. When nothing triggers it, your sound passes through untouched, with no added latency. The three lights tell you what's going on.</p>
+        <div class="three">
+          <div><span class="legend"><span class="led green"></span>KEY</span><p>The sidechain key is over the threshold. Brighter the further over it is.</p></div>
+          <div><span class="legend"><span class="led red"></span>DCK</span><p>The sound is being ducked. Brighter the deeper it goes.</p></div>
+          <div><span class="legend"><span class="led blue"></span>BPM</span><p>The beat, in Sync: it flashes on each duck. Its readout is the host's tempo.</p></div>
+        </div>
+      </section>
+
+      <!-- 01 Installing -->
+      <section class="unit" id="installing" aria-labelledby="h-install">
+        <i class="s tl"></i><i class="s tr"></i><i class="s bl"></i><i class="s br"></i>
+        <div class="unit-head"><span class="unit-num">01</span><h2 id="h-install">Installing</h2></div>
+        <div class="groove"></div>
+        <p>Ducker comes as a VST3, an AU (Mac only), an AAX for Pro Tools and a standalone app.</p>
+        <div class="table-wrap">
+          <table class="paths">
+            <thead><tr><th scope="col"></th><th scope="col">macOS</th><th scope="col">Windows</th></tr></thead>
+            <tbody>
+              <tr><td class="name">Download</td><td class="range">Ducker-macOS-v0.1.0-Installer.pkg</td><td class="range">Ducker-Windows-v0.1.0-Setup.exe</td></tr>
+              <tr><td class="name">Computers</td><td>Apple Silicon, and Intel on macOS 10.13 or later</td><td>64-bit</td></tr>
+              <tr><td class="name">VST3</td><td class="range">/Library/Audio/Plug-Ins/VST3</td><td class="range">C:\Program Files\Common Files\VST3</td></tr>
+              <tr><td class="name">AU</td><td class="range">/Library/Audio/Plug-Ins/Components</td><td class="muted">Not on Windows</td></tr>
+              <tr><td class="name">AAX</td><td class="range">/Library/Application Support/Avid/Audio/Plug-Ins</td><td class="range">C:\Program Files\Common Files\Avid\Audio\Plug-Ins</td></tr>
+              <tr><td class="name">Standalone</td><td class="range">/Applications</td><td class="range">C:\Program Files\ZandersAudio</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p><strong>On a Mac</strong>, run the installer. It puts every format in its place.</p>
+        <p><strong>On Windows</strong>, run the installer. It puts the plug-ins and the app in their places, and you can leave any of them out. Windows may warn that the installer isn't signed: choose <strong>More info</strong>, then <strong>Run anyway</strong>.</p>
+        <p>Then restart your DAW so it scans for new plug-ins. Ducker is listed under <strong>ZandersAudio</strong> as <strong>Ducker</strong>. In Ableton Live, if it doesn't show up, open <strong>Settings → Plug-Ins</strong>, make sure VST3 (or Audio Units on a Mac) is switched on, and rescan. In Pro Tools, Ducker is under <strong>Dynamics</strong> in an insert's plug-in menu. For now the AAX isn't signed for the regular Pro Tools, so it only loads in Pro Tools Developer.</p>
+        <h3>Uninstalling</h3>
+        <p><strong>On a Mac</strong>, run <code>Ducker-macOS-v0.1.0-Uninstaller.pkg</code>, from the same download page as the installer. It removes every format, and any copies of the plug-ins in your own Library folder.</p>
+        <p><strong>On Windows</strong>, open <strong>Settings → Apps</strong> and uninstall Ducker, or choose <strong>Uninstall Ducker</strong> in the Start menu.</p>
+        <p>Your settings and presets are kept, so a reinstall starts where you left off.</p>
+      </section>
+
+      <!-- 02 Quick start -->
+      <section class="unit" id="quick-start" aria-labelledby="h-quick">
+        <i class="s tl"></i><i class="s tr"></i><i class="s bl"></i><i class="s br"></i>
+        <div class="unit-head"><span class="unit-num">02</span><h2 id="h-quick">Quick start</h2></div>
+        <div class="groove"></div>
+        <p>The quickest way to hear it needs no routing at all:</p>
+        <ol class="steps">
+          <li>Put Ducker on a pad, a bass or a music bed. With nothing triggering it you won't hear any difference.</li>
+          <li>Press <span class="key">Sync</span> and play your track. The sound now dips on every beat and swells back up: the classic sidechain pump.</li>
+          <li>Turn <span class="lg">Depth</span> for how far it dips and <span class="lg">Release</span> for how long it takes to come back. Try <span class="lg">Rate</span> at 1/8 for a faster pulse.</li>
+        </ol>
+        <p>To duck under a real signal, such as a kick or a voice, switch to <span class="key">Key</span>, send that signal to Ducker's sidechain (see <a href="#routing">Routing the key</a>) and set <span class="lg">Threshold</span> so the KEY light comes on with it.</p>
+      </section>
+
+      <!-- 03 Controls -->
+      <section class="unit" id="controls" aria-labelledby="h-controls">
+        <i class="s tl"></i><i class="s tr"></i><i class="s bl"></i><i class="s br"></i>
+        <div class="unit-head"><span class="unit-num">03</span><h2 id="h-controls">The controls</h2></div>
+        <div class="groove"></div>
+        <div class="table-wrap">
+          <table class="spec">
+            <thead><tr><th scope="col">Control</th><th scope="col">Range (default)</th><th scope="col">What it does</th></tr></thead>
+            <tbody>
+              <tr><td class="name">Duck key</td><td class="range">on / off (off)</td><td>The big key under the lights. Press it and the sound ducks, whatever the source, for as long as it stays in; its lamp is lit and its legend reads <span class="win">Ducking</span>. Like a radio desk's talkover.</td></tr>
+              <tr><td class="name">Source</td><td class="range">Key / Sync (Key)</td><td>What triggers the duck: the sidechain key, or the host's beat. See <a href="#sources">Key or sync</a>.</td></tr>
+              <tr><td class="name">Threshold</td><td class="range">-60 – 0 dB (-30 dB)</td><td>How loud the key has to be to duck the sound. Key only.</td></tr>
+              <tr><td class="name">Rate</td><td class="range">1/1 – 1/16 (1/4)</td><td>How often the beat ducks the sound: every whole note, half, quarter, eighth or sixteenth. Sync only.</td></tr>
+              <tr><td class="name">Depth</td><td class="range">0 – 60 dB (12 dB)</td><td>How far the sound goes down.</td></tr>
+              <tr><td class="name">Attack</td><td class="range">0.1 – 500 ms (5 ms)</td><td>How fast it goes down. In Sync, the beat holds the duck for this long.</td></tr>
+              <tr><td class="name">Hold</td><td class="range">0 – 2 s (50 ms)</td><td>How long it stays down after the key or the beat has gone.</td></tr>
+              <tr><td class="name">Release</td><td class="range">5 ms – 5 s (250 ms)</td><td>How long it takes to come back up.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>The gain moves in a straight line in decibels, so a duck sounds like a fader pulled down and pushed back up. Turning Depth while the sound is ducked glides to the new depth instead of jumping.</p>
+        <p>In your DAW's automation lists the parameters are called <strong>Duck</strong>, <strong>Source</strong>, <strong>Threshold</strong>, <strong>Depth</strong>, <strong>Attack</strong>, <strong>Hold</strong>, <strong>Release</strong> and <strong>Rate</strong>, and every one of them can be automated.</p>
+      </section>
+
+      <!-- 04 Reading the panel -->
+      <section class="unit" id="reading" aria-labelledby="h-reading">
+        <i class="s tl"></i><i class="s tr"></i><i class="s bl"></i><i class="s br"></i>
+        <div class="unit-head"><span class="unit-num">04</span><h2 id="h-reading">Reading the panel</h2></div>
+        <div class="groove"></div>
+        <h3 style="margin-top:0">The gain meter</h3>
+        <p>The LED meter under <span class="lg">Gain</span> shows the last second and a half of ducking, the newest on the right. Each column hangs down from the top as far as the sound was ducked at that moment: a full column is the whole Depth. The segments are green, then amber past 60% of the way down, then red past 85%. The readout above it is the gain right now.</p>
+
+        <h3>The lights</h3>
+        <div class="table-wrap">
+          <table class="spec">
+            <thead><tr><th scope="col">Light</th><th scope="col">Its readout</th><th scope="col">When it's lit</th></tr></thead>
+            <tbody>
+              <tr><td class="name"><span class="led green"></span>KEY</td><td class="range">The key's level</td><td>In Key, while the key is over the threshold.</td></tr>
+              <tr><td class="name"><span class="led red"></span>DCK</td><td class="range">The gain now</td><td>Whenever the sound is turned down, from any source.</td></tr>
+              <tr><td class="name"><span class="led blue"></span>BPM</td><td class="range">The host's tempo</td><td>In Sync, a flash on each division of the beat.</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>The key meter</h3>
+        <p>The thin meter above the <span class="lg">Threshold</span> fader shows the key's level on the fader's own scale, from -60 dB at the left to 0 dB at the right. Wherever the lit segments pass the fader's cap, the key is over the threshold and the sound ducks. In Sync the meter and the fader sit back, as the key isn't used; in Key the Rate fader does.</p>
+      </section>
+
+      <!-- 05 Key or sync -->
+      <section class="unit" id="sources" aria-labelledby="h-sources">
+        <i class="s tl"></i><i class="s tr"></i><i class="s bl"></i><i class="s br"></i>
+        <div class="unit-head"><span class="unit-num">05</span><h2 id="h-sources">Key or sync</h2></div>
+        <div class="groove"></div>
+        <p>The two keys beside <span class="lg">Source</span> choose what triggers the duck. The DUCK key works with either.</p>
+        <div class="modes">
+          <div class="mode">
+            <span class="key">Key</span>
+            <p class="where">The default · follows a sidechain</p>
+            <p>The sound ducks while the sidechain key is louder than the threshold, holds for Hold once it drops back, then releases. Use it to keep music under a voice, or a bass out of the kick's way.</p>
+            <p>The key has to fall 3 dB under the threshold to let go, so a key hovering at the threshold doesn't make the sound flutter.</p>
+          </div>
+          <div class="mode">
+            <span class="key">Sync</span>
+            <p class="where">No routing · follows the tempo</p>
+            <p>The sound ducks on every division of the beat set by Rate, and comes back over Release: the sidechain pump without a sidechain.</p>
+            <p>With your DAW playing, the ducks land on its beats. With it stopped, Ducker keeps time on its own at the DAW's tempo (120 BPM in the standalone app).</p>
+          </div>
+        </div>
+        <div class="note"><span class="led blue"></span><p>For a pump that breathes with the track, set <span class="lg">Release</span> close to the length of the division: about 400 ms for quarter notes at 120 BPM. Shorter releases leave a gap of full volume before the next duck.</p></div>
+      </section>
+
+      <!-- 06 Routing the key -->
+      <section class="unit" id="routing" aria-labelledby="h-routing">
+        <i class="s tl"></i><i class="s tr"></i><i class="s bl"></i><i class="s br"></i>
+        <div class="unit-head"><span class="unit-num">06</span><h2 id="h-routing">Routing the key</h2></div>
+        <div class="groove"></div>
+        <p>In Key, Ducker listens to its sidechain input. Each DAW routes a sidechain its own way:</p>
+        <div class="table-wrap">
+          <table class="spec">
+            <thead><tr><th scope="col">DAW</th><th scope="col">How to send the key</th></tr></thead>
+            <tbody>
+              <tr><td class="name">Ableton Live</td><td>Open Ducker's device, click the <strong>Sidechain</strong> toggle at its top left (the triangle) and choose the key's track under <strong>Audio From</strong>.</td></tr>
+              <tr><td class="name">Logic Pro</td><td>Choose the key's track from the <strong>Side Chain</strong> menu at the top of Ducker's window.</td></tr>
+              <tr><td class="name">FL Studio</td><td>Select the key's mixer track, right-click the routing arrow under Ducker's track and choose <strong>Sidechain to this track</strong>. Then open Ducker's wrapper settings (the cog) and point its sidechain input at the key's track.</td></tr>
+              <tr><td class="name">Pro Tools</td><td>Pick a bus in the <strong>key input</strong> menu at the top of Ducker's window, and send the key's track to that bus. Pro Tools' key input is mono.</td></tr>
+              <tr><td class="name">Reaper</td><td>Give Ducker's track four channels, send the key's track to channels 3/4, and set the plug-in's pins so the sidechain reads 3/4.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>With no sidechain routed, the key is silent and Key never ducks; Sync and the DUCK key still work.</p>
+      </section>
+
+      <!-- 07 Presets -->
+      <section class="unit" id="presets" aria-labelledby="h-presets">
+        <i class="s tl"></i><i class="s tr"></i><i class="s bl"></i><i class="s br"></i>
+        <div class="unit-head"><span class="unit-num">07</span><h2 id="h-presets">Presets</h2></div>
+        <div class="groove"></div>
+        <p>The preset window in the header, between the name and the theme switch, shows the preset in use. Its arrows load the previous and next preset. Click the name to open the presets panel.</p>
+        <p>The panel lists Init (the default sound) and every preset; Ducker's own are marked FACTORY and an LED is lit by the one in use. Click a preset to load it and keep the panel open, so you can hear each one. Double-click to load it and close the panel. The arrow keys also step through the list. Close the panel with its cross, Esc, Return or a click outside it.</p>
+        <ul>
+          <li><strong>SAVE AS</strong> saves the current sound under a name you type.</li>
+          <li><strong>UPDATE</strong> saves the current sound over the preset in use, keeping its name. <strong>DELETE</strong> removes the preset in use from your presets folder after asking; the sound stays as it is. Both are greyed out while no saved preset is in use, such as after Init.</li>
+          <li><strong>EXPORT</strong> writes a preset anywhere, to share it. <strong>IMPORT</strong> loads a preset file and keeps a copy in your presets folder.</li>
+          <li><strong>FOLDER</strong> opens the presets folder.</li>
+        </ul>
+        <p>A preset is the sound: Source, Threshold, Depth, Attack, Hold, Release and Rate. It leaves the DUCK key alone, so loading a preset never ducks or releases your sound. The preset in use is saved with your project.</p>
+        <p>Presets are <code>.ducker</code> files in <code>~/Library/Audio/Presets/Zanders/Ducker</code> on a Mac and <code>%APPDATA%\Zanders\Ducker\Presets</code> on Windows.</p>
+
+        <h3>Factory presets</h3>
+        <p>Six presets are added the first time you open the panel or use the arrows. Delete any you don't want; they won't come back.</p>
+        <div class="table-wrap">
+          <table class="spec">
+            <thead><tr><th scope="col">Preset</th><th scope="col">Settings</th><th scope="col">Sound</th></tr></thead>
+            <tbody>
+              <tr><td class="name">Voice Over</td><td class="range">Key -36 dB · 9 dB · 20 ms · 400 ms · 900 ms</td><td>Music under a voice: a gentle dip that waits for the sentence to end before coming back.</td></tr>
+              <tr><td class="name">Kick Duck</td><td class="range">Key -20 dB · 18 dB · 1 ms · 10 ms · 140 ms</td><td>A bass keyed from the kick: out of the way on every hit, straight back after.</td></tr>
+              <tr><td class="name">Sync Pump</td><td class="range">Sync 1/4 · 30 dB · 2 ms · 0 ms · 320 ms</td><td>The pumping pad on every quarter note, with no sidechain.</td></tr>
+              <tr><td class="name">Eighth Chop</td><td class="range">Sync 1/8 · 48 dB · 1 ms · 60 ms · 30 ms</td><td>A hard eighth-note chop: the sound cut out and snapped back.</td></tr>
+              <tr><td class="name">Half-Time Swell</td><td class="range">Sync 1/2 · 18 dB · 10 ms · 0 ms · 900 ms</td><td>A slow swell back up over every half note.</td></tr>
+              <tr><td class="name">Gentle Duck</td><td class="range">Key -30 dB · 4 dB · 30 ms · 100 ms · 600 ms</td><td>Barely there: just enough room for the key to come through.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="muted">Settings read Source (Threshold or Rate) · Depth · Attack · Hold · Release.</p>
+      </section>
+
+      <!-- 08 Appearance -->
+      <section class="unit" id="appearance" aria-labelledby="h-look">
+        <i class="s tl"></i><i class="s tr"></i><i class="s bl"></i><i class="s br"></i>
+        <div class="unit-head"><span class="unit-num">08</span><h2 id="h-look">Appearance</h2></div>
+        <div class="groove"></div>
+        <p>The theme switch at the right of the header sets the look: <span class="lg">Light</span> (brushed aluminium), <span class="lg">Dark</span> (black anodised) or <span class="lg">Auto</span>, which follows your computer's setting. The choice is shared by every Zanders plug-in.</p>
+        <p>The window can be resized: drag its corner and the whole panel scales up, to twice its size, keeping its shape.</p>
+      </section>
+
+      <!-- 09 Tips & troubleshooting -->
+      <section class="unit" id="troubleshooting" aria-labelledby="h-trouble">
+        <i class="s tl"></i><i class="s tr"></i><i class="s bl"></i><i class="s br"></i>
+        <div class="unit-head"><span class="unit-num">09</span><h2 id="h-trouble">Tips and troubleshooting</h2></div>
+        <div class="groove"></div>
+        <h3 style="margin-top:0">Tips</h3>
+        <ul>
+          <li>For a voice over music, a long Hold (300–500 ms) keeps the music down through the gaps between words, so it doesn't bob up and down.</li>
+          <li>For kick and bass, keep Attack at 1 ms or so and Release short, about the length of the kick's tail.</li>
+          <li>A Depth of 3–6 dB is often enough to make room without anyone hearing a duck. 20 dB and more is an effect.</li>
+          <li>Ducker adds no latency, so it stays in time with the rest of your mix.</li>
+        </ul>
+        <h3>Troubleshooting</h3>
+        <div class="table-wrap">
+          <table class="spec">
+            <thead><tr><th scope="col">Problem</th><th scope="col">What to do</th></tr></thead>
+            <tbody>
+              <tr><td><strong>Ducker doesn't appear in my DAW</strong></td><td>Restart the DAW or run its plug-in scan again. Check that the plug-in is in its folder under Installing.</td></tr>
+              <tr><td><strong>Key does nothing</strong></td><td>Check that the KEY readout moves when the key plays. If it stays at -INF, the sidechain isn't routed: see <a href="#routing">Routing the key</a>. If it moves but the light stays off, lower Threshold.</td></tr>
+              <tr><td><strong>Sync doesn't duck on the beat</strong></td><td>Ducker follows your DAW's position while it plays. If the ducks drift, check that the project's tempo is what you expect: the BPM readout shows what Ducker is getting.</td></tr>
+              <tr><td><strong>The sound flutters on a sustained key</strong></td><td>Raise Hold, or lower Threshold so the key sits well over it.</td></tr>
+              <tr><td><strong>Loading a preset released the DUCK key</strong></td><td>It doesn't: a preset never changes the DUCK key. Check for automation on the <strong>Duck</strong> parameter.</td></tr>
+              <tr><td><strong>I want the factory presets back</strong></td><td>Click FOLDER in the presets panel and delete the hidden <code>.factory-presets-1</code> file there. The six presets come back the next time you open the panel.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+  <footer><span>ZandersAudio · Ducker</span><span>User manual · December 2026</span></footer>
+</div>
+
+<script>
+(function () {
+  // The gain meter: 46 columns of 13 segments, hanging from the top.
+  var COLS = 46, ROWS = 13;
+  var meter = document.getElementById('meter');
+  var cols = [];
+  for (var c = 0; c < COLS; c++) {
+    var col = document.createElement('div');
+    col.className = 'col';
+    var segs = [];
+    for (var r = 0; r < ROWS; r++) { var seg = document.createElement('i'); col.appendChild(seg); segs.push(seg); }
+    meter.appendChild(col);
+    cols.push(segs);
+  }
+  function zone(u) { return u < 0.6 ? 'low' : (u < 0.85 ? 'mid' : 'high'); }
+
+  var duckKey = document.getElementById('duck'), duckText = document.getElementById('duck-text');
+  var sourceKeys = document.querySelectorAll('[data-source]');
+  var depthInput = document.getElementById('depth'), releaseInput = document.getElementById('release');
+  var led = { key: document.getElementById('led-key'), dck: document.getElementById('led-dck'), bpm: document.getElementById('led-bpm') };
+  var ro = { gain: document.getElementById('ro-gain'), key: document.getElementById('ro-key'), dck: document.getElementById('ro-dck') };
+
+  // The same envelope as the plug-in: attack, hold, release, straight in dB.
+  var bpm = 120, attack = 0.002, hold = 0.0, threshold = -30;
+  var state = { sync: true, manual: false, duck: 0, holdLeft: 0, beat: 0, history: [], keyDb: -60, keyOpen: false };
+  for (var h = 0; h < COLS; h++) state.history.push(0);
+
+  function ledLevel(on, x) { return on ? Math.min(1, 0.2 + 1.6 * Math.max(0, Math.min(1, x))) : 0; }
+  function fmtDb(db) { return (Math.abs(db) < 0.05 ? '0.0' : db.toFixed(1)) + ' dB'; }
+
+  function step(dt) {
+    var depth = +depthInput.value, release = +releaseInput.value / 1000;
+    var before = state.beat;
+    state.beat += dt * bpm / 60;
+    var crossed = Math.floor(state.beat) !== Math.floor(before);
+    var into = state.beat - Math.floor(state.beat);
+
+    // In Key, the demo's key is a kick on every beat: loud, decaying in ~120 ms.
+    state.keyDb = state.sync ? -60 : Math.max(-60, -4 - into * (60 / bpm) * 1000 / 120 * 20);
+    state.keyOpen = !state.sync && (state.keyOpen ? state.keyDb > threshold - 3 : state.keyDb > threshold);
+
+    var held = state.manual || (state.sync ? (crossed || into * 60 / bpm < attack) : state.keyOpen);
+    if (held) state.holdLeft = hold;
+    else if (state.holdLeft > 0) { state.holdLeft -= dt; held = true; }
+    state.duck = held ? Math.min(1, state.duck + dt / attack) : Math.max(0, state.duck - dt / release);
+    return { depth: depth, into: into };
+  }
+
+  function draw(now) {
+    var depth = +depthInput.value;
+    var gain = -state.duck * depth;
+    for (var c = 0; c < COLS; c++) {
+      var lit = Math.ceil(state.history[c] * ROWS - 0.25);
+      for (var r = 0; r < ROWS; r++) {
+        var u = r / (ROWS - 1), on = r < lit;
+        cols[c][r].style.background = 'var(--meter-' + zone(u) + (on ? '' : '-off') + ')';
+      }
+    }
+    var flash = state.sync ? Math.max(0, 1 - now.into * 3) : 0;
+    led.key.style.setProperty('--b', ledLevel(state.keyOpen, (state.keyDb - threshold) / 24).toFixed(3));
+    led.dck.style.setProperty('--b', ledLevel(state.duck > 0.001, state.duck).toFixed(3));
+    led.bpm.style.setProperty('--b', (ledLevel(state.sync, flash) * flash).toFixed(3));
+    ro.gain.textContent = fmtDb(gain);
+    ro.dck.textContent = fmtDb(gain);
+    ro.key.textContent = state.keyDb <= -59.95 ? '-INF' : fmtDb(state.keyDb);
+    document.getElementById('depth-val').textContent = depth.toFixed(1) + ' dB';
+    document.getElementById('release-val').textContent = releaseInput.value + ' ms';
+  }
+
+  var last = null, sinceColumn = 0, deepest = 0, now = { into: 0 };
+  function tick(t) {
+    var dt = last === null ? 0 : Math.min(0.1, (t - last) / 1000);
+    last = t;
+    // Small steps, so a 2 ms attack is followed faithfully.
+    for (var left = dt; left > 0; left -= 0.001) {
+      now = step(Math.min(0.001, left));
+      deepest = Math.max(deepest, state.duck);
+    }
+    sinceColumn += dt;
+    if (sinceColumn >= 1.5 / COLS) {
+      sinceColumn = 0;
+      state.history.shift();
+      state.history.push(deepest);
+      deepest = state.duck;
+    }
+    draw(now);
+    requestAnimationFrame(tick);
+  }
+
+  duckKey.addEventListener('click', function () {
+    state.manual = !state.manual;
+    duckKey.setAttribute('aria-pressed', state.manual);
+    duckText.textContent = state.manual ? 'Ducking' : 'Duck';
+  });
+  sourceKeys.forEach(function (k) {
+    k.addEventListener('click', function () {
+      state.sync = k.dataset.source === 'sync';
+      sourceKeys.forEach(function (m) { m.setAttribute('aria-pressed', m === k); });
+    });
+  });
+
+  draw(now);
+  var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (!reduceMotion) requestAnimationFrame(tick);
+
+  // The contents rail: the chapter you're reading lights its LED.
+  var links = Array.prototype.slice.call(document.querySelectorAll('.rail a'));
+  var byId = {};
+  links.forEach(function (a) { byId[a.getAttribute('href').slice(1)] = a; });
+  if ('IntersectionObserver' in window) {
+    var visible = {};
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (en) { visible[en.target.id] = en.isIntersecting ? en.boundingClientRect.top : undefined; });
+      var best = null, bestTop = Infinity;
+      Object.keys(visible).forEach(function (id) {
+        var t = visible[id];
+        if (t !== undefined && Math.abs(t) < bestTop) { bestTop = Math.abs(t); best = id; }
+      });
+      links.forEach(function (a) { a.classList.toggle('on', best && a === byId[best]); });
+    }, { rootMargin: '-10% 0px -55% 0px' });
+    Object.keys(byId).forEach(function (id) { var el = document.getElementById(id); if (el) io.observe(el); });
+  }
+})();
+</script>
+</body>
+</html>
