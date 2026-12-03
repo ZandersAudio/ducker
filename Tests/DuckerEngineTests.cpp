@@ -1,9 +1,10 @@
 /*
-    Tests for DuckerEngine, the ducker's DSP.
+    Tests for DuckerEngine, the ducker's DSP, and DuckCurve, the shape it plays.
 
     Headless and framework-free: a check() that prints pass or FAIL and counts,
     and an int main() that returns non-zero when anything failed, so CTest
-    picks it up from the exit code. Only juce_audio_basics is linked.
+    picks it up from the exit code. Only juce_audio_basics and
+    juce_data_structures (for the curve's tree) are linked.
 
     The gain is measured by sending a constant 1.0 through the engine: each
     output sample is then exactly the gain applied to it.
@@ -30,6 +31,7 @@ void check (bool condition, const std::string& what)
 }
 
 constexpr double sr = 48000.0;
+constexpr int quarterAt120 = 24000;   // samples in a quarter note at 120 BPM
 
 float dbToGain (float db) { return std::pow (10.0f, db / 20.0f); }
 float gainToDb (float g)  { return 20.0f * std::log10 (juce::jmax (1.0e-9f, g)); }
@@ -38,10 +40,14 @@ bool approx (float a, float b, float tolerance = 1.0e-3f) { return std::abs (a -
 
 int samples (double ms) { return (int) std::lround (ms * 0.001 * sr); }
 
+/** What the gain should be, in dB, where the curve is at `g` with `depth` dB of Depth. */
+float expectedDb (float g, float depth = 12.0f) { return -(1.0f - g) * depth; }
+
 /** Runs `n` samples of a constant 1.0 through the engine, keyed by a constant
     `keyLevel` (0 = silent key; negative = no sidechain at all), in blocks of
-    `block`. Returns the gain the engine applied to every sample. */
-std::vector<float> runGain (DuckerEngine& engine, int n, float keyLevel, int block = 256)
+    `block`. With `ppq` set, the host is playing and the block starts there,
+    at 120 BPM. Returns the gain the engine applied to every sample. */
+std::vector<float> runGain (DuckerEngine& engine, int n, float keyLevel, int block = 256, double* ppq = nullptr)
 {
     std::vector<float> out;
     out.reserve ((size_t) n);
@@ -58,6 +64,11 @@ std::vector<float> runGain (DuckerEngine& engine, int n, float keyLevel, int blo
             juce::FloatVectorOperations::fill (buffer.getWritePointer (ch), 1.0f, len);
             juce::FloatVectorOperations::fill (key.getWritePointer (ch), juce::jmax (0.0f, keyLevel), len);
         }
+        if (ppq != nullptr)
+        {
+            engine.setTransport (120.0, true, *ppq);
+            *ppq += (double) len / (double) quarterAt120;
+        }
         engine.process (buffer, keyLevel < 0.0f ? nullptr : &key);
         for (int s = 0; s < len; ++s)
             out.push_back (buffer.getSample (0, s));
@@ -65,17 +76,69 @@ std::vector<float> runGain (DuckerEngine& engine, int n, float keyLevel, int blo
     return out;
 }
 
-/** The engine at 48 kHz with the plug-in's default settings. */
-void setUp (DuckerEngine& engine)
+/** The engine at 48 kHz with the plug-in's default settings, in Key mode,
+    without Smooth so the gain is the curve's to the sample. */
+void setUp (DuckerEngine& engine, DuckerEngine::Source source = DuckerEngine::Source::Key)
 {
     engine.prepare (sr, 2);
+    engine.setSource (source);
     engine.setThreshold (-30.0f);
     engine.setDepth (12.0f);
-    engine.setTimes (5.0f, 50.0f, 250.0f);
+    engine.setSmooth (0.0f);
+    engine.setShift (0.0f);
+    engine.setRate (1.0);
+    engine.setCurve (DuckCurve::defaultPoints());
 }
 
 // ---------------------------------------------------------------------------
-// 1. At rest the output is the input, sample for sample, with no latency.
+// The curve: through its points, never past them, and kept legal.
+// ---------------------------------------------------------------------------
+void testCurveShape()
+{
+    std::printf ("The curve:\n");
+    bool throughPoints = true;
+    bool noOvershoot   = true;
+    for (const auto& shape : DuckCurve::shapes())
+    {
+        const auto& p = shape.points;
+        for (const auto& q : p)
+            throughPoints = throughPoints && approx (DuckCurve::valueAt (p, q.x), q.y, 1.0e-4f);
+
+        for (size_t k = 0; k + 1 < p.size(); ++k)
+            for (int i = 0; i <= 50; ++i)
+            {
+                const float x = p[k].x + (p[k + 1].x - p[k].x) * (float) i / 50.0f;
+                const float y = DuckCurve::valueAt (p, x);
+                noOvershoot = noOvershoot && y >= juce::jmin (p[k].y, p[k + 1].y) - 1.0e-4f
+                                          && y <= juce::jmax (p[k].y, p[k + 1].y) + 1.0e-4f;
+            }
+    }
+    check (throughPoints, "every shape passes through each of its points");
+    check (noOvershoot, "and never goes past them between (a monotone cubic)");
+
+    const auto messy = DuckCurve::sanitised ({ { 0.7f, 0.2f }, { 0.1f, 1.4f }, { std::numeric_limits<float>::quiet_NaN(), 0.5f },
+                                               { 0.5f, 0.3f }, { 0.505f, 0.6f }, { 0.9f, -1.0f } });
+    check (messy.size() == 4 && approx (messy.front().x, 0.0f) && approx (messy.front().y, 1.0f)
+             && approx (messy[1].x, 0.5f) && approx (messy[2].x, 0.7f) && approx (messy.back().x, 1.0f) && approx (messy.back().y, 0.0f),
+           "made legal: in order, clamped, the ends at 0 and 1, crowded and broken points dropped");
+
+    DuckCurve::Points many;
+    for (int i = 0; i < 40; ++i)
+        many.push_back ({ (float) i / 39.0f, 0.5f });
+    check (DuckCurve::sanitised (many).size() == DuckCurve::kMaxPoints, "no more than 16 points");
+    check (DuckCurve::sanitised ({ { 0.5f, 0.5f } }) == DuckCurve::defaultPoints(), "fewer than two is the default curve");
+
+    const auto pump = DuckCurve::shapes()[0].points;
+    check (DuckCurve::fromTree (DuckCurve::toTree (pump)) == pump && DuckCurve::matchingShape (pump) == 0,
+           "a curve comes back from its tree as it went in, and is known as its shape");
+    check (DuckCurve::fromTree (juce::ValueTree ("SOMETHING")) == DuckCurve::defaultPoints()
+             && DuckCurve::matchingShape ({ { 0.0f, 0.3f }, { 1.0f, 0.3f } }) == -1,
+           "anything else is the default; a curve of the user's own is no shape");
+    check (approx (DuckCurve::lowestX (DuckCurve::shapes()[5].points), 0.38f), "OFFBEAT is lowest at its first dip");
+}
+
+// ---------------------------------------------------------------------------
+// At rest the output is the input, sample for sample, with no latency.
 // ---------------------------------------------------------------------------
 void testUnityPassthrough()
 {
@@ -97,42 +160,119 @@ void testUnityPassthrough()
     for (int ch = 0; ch < 2; ++ch)
         for (int i = 0; i < buffer.getNumSamples(); ++i)
             same = same && juce::exactlyEqual (buffer.getSample (ch, i), dry.getSample (ch, i));
-    check (same, "a silent key leaves the output equal to the input, sample for sample");
+    check (same, "with no key, KEY leaves the output equal to the input, sample for sample");
 
-    // An impulse arrives on the same sample it went in on.
     juce::AudioBuffer<float> impulse (1, 64);
     impulse.clear();
     impulse.setSample (0, 0, 1.0f);
     engine.process (impulse, nullptr);
     check (juce::exactlyEqual (impulse.getSample (0, 0), 1.0f) && impulse.getMagnitude (1, 63) == 0.0f,
            "an impulse comes out on the sample it went in on (zero latency)");
+    check (engine.getDuck() == 0.0f && engine.getGainDb() == 0.0f && approx (engine.getPhase(), 1.0f),
+           "and the face reads at rest, the playhead parked at the curve's end");
 }
 
 // ---------------------------------------------------------------------------
-// 2. A key over the threshold ducks the signal by Depth, and no further.
+// Sync: the gain follows the curve through each division of the host's beat.
 // ---------------------------------------------------------------------------
-void testKeyDucksByDepth()
+void testSyncFollowsCurve()
 {
-    std::printf ("A key over the threshold:\n");
+    std::printf ("Sync, following the host:\n");
+    DuckerEngine engine;
+    setUp (engine, DuckerEngine::Source::Sync);
+    double ppq = 0.0;
+    const auto gain = runGain (engine, 2 * quarterAt120, 0.0f, 256, &ppq);
+
+    const auto& pump = DuckCurve::defaultPoints();
+    float worst = 0.0f;
+    for (int n = 0; n < 2 * quarterAt120; n += 997)
+    {
+        const float x = (float) (n % quarterAt120) / (float) quarterAt120;
+        worst = juce::jmax (worst, std::abs (gainToDb (gain[(size_t) n]) - expectedDb (DuckCurve::valueAt (pump, x))));
+    }
+    check (worst < 0.15f, "every sample is the curve's gain at that point in the quarter note (worst "
+                              + std::to_string (worst) + " dB off)");
+    check (approx (gainToDb (gain[0]), -12.0f, 0.01f) && approx (gainToDb (gain[(size_t) quarterAt120]), -12.0f, 0.01f),
+           "all of Depth on each beat, where PUMP starts");
+    check (gainToDb (gain[(size_t) quarterAt120 - 1]) > -0.05f, "and back to unity at the end of each");
+
+    // A transport that jumps is followed: the block starts where the host says.
+    ppq = 0.5;
+    const auto jumped = runGain (engine, 1, 0.0f, 256, &ppq);
+    check (approx (gainToDb (jumped[0]), expectedDb (DuckCurve::valueAt (pump, 0.5f)), 0.15f), "a jump in the host's position is followed");
+}
+
+void testSyncFreeRuns()
+{
+    std::printf ("Sync with the transport stopped:\n");
+    DuckerEngine engine;
+    setUp (engine, DuckerEngine::Source::Sync);
+    engine.setRate (0.5);                                         // eighths
+    engine.setTransport (150.0, false, 0.0);                      // an eighth at 150 BPM = 9600 samples
+    const auto gain = runGain (engine, 3 * 9600, 0.0f);
+    check (approx (gainToDb (gain[0]), -12.0f, 0.01f) && approx (gainToDb (gain[9600]), -12.0f, 0.01f)
+             && approx (gainToDb (gain[19200]), -12.0f, 0.01f),
+           "keeps time on its own at the host's tempo: a duck every 9600 samples");
+    check (gainToDb (gain[9599]) > -0.05f, "and up again before each");
+}
+
+void testShift()
+{
+    std::printf ("Shift:\n");
+    DuckerEngine engine;
+    setUp (engine, DuckerEngine::Source::Sync);
+    engine.setShift (0.25f);
+    double ppq = 0.0;
+    const auto gain = runGain (engine, quarterAt120, 0.0f, 256, &ppq);
+    check (approx (gainToDb (gain[(size_t) quarterAt120 / 4]), -12.0f, 0.01f), "+25 % puts the bottom of the curve a sixteenth late");
+    check (approx (gainToDb (gain[0]), expectedDb (DuckCurve::valueAt (DuckCurve::defaultPoints(), 0.75f)), 0.15f),
+           "and the beat itself hears the curve's last quarter");
+}
+
+// ---------------------------------------------------------------------------
+// Key: each hit starts the curve, which waits at its lowest point while the
+// key stays loud, then plays out and rests at its end.
+// ---------------------------------------------------------------------------
+void testKeyStartsCurve()
+{
+    std::printf ("A hit on the key:\n");
     DuckerEngine engine;
     setUp (engine);
-    const auto gain = runGain (engine, samples (200.0), dbToGain (-12.0f));   // key at -12 dBFS
-    const float settled = gainToDb (gain.back());
-    check (settled < -11.9f && settled > -12.1f, "settles at -12 dB, the Depth (got " + std::to_string (settled) + " dB)");
+    engine.setRate (0.25);                                        // a sixteenth at 120 BPM: 6000 samples
 
-    float lowest = 1.0f;
-    for (float g : gain)
-        lowest = juce::jmin (lowest, g);
-    check (gainToDb (lowest) > -12.1f, "and never goes past it");
-    check (engine.getGainDb() < -11.9f && engine.getGainDb() > -12.1f && engine.getDuck() > 0.999f,
-           "the published gain and envelope follow it");
-    check (engine.isKeyOpen() && engine.getKeyDb() > -12.5f && engine.getKeyDb() < -11.5f,
-           "the key reads open, at its level");
+    const auto hit = runGain (engine, samples (1.0), 0.5f);       // 1 ms at -6 dBFS
+    check (approx (gainToDb (hit.front()), -12.0f, 0.01f), "the curve starts on the sample the key goes over the threshold");
+    check (engine.isKeyOpen() && engine.getKeyDb() > -6.5f && engine.getKeyDb() < -5.5f, "the key reads open, at its level");
+
+    const auto after = runGain (engine, samples (400.0), 0.0f);
+    bool rising = true;
+    for (size_t i = 1; i < after.size(); ++i)
+        rising = rising && after[i] >= after[i - 1] - 1.0e-6f;
+    check (rising, "then PUMP plays out, the gain only coming up");
+    check (juce::exactlyEqual (after.back(), 1.0f) && engine.getDuck() == 0.0f && approx (engine.getPhase(), 1.0f),
+           "and rests at the curve's end, exactly unity");
+
+    const auto again = runGain (engine, samples (1.0), 0.5f);
+    check (approx (gainToDb (again.front()), -12.0f, 0.01f), "the next hit starts it again");
 }
 
-// ---------------------------------------------------------------------------
-// 3. A key under the threshold, or no sidechain at all, doesn't duck.
-// ---------------------------------------------------------------------------
+void testKeyHoldsAtLowest()
+{
+    std::printf ("A key that stays loud:\n");
+    DuckerEngine engine;
+    setUp (engine);
+    engine.setRate (0.25);                                        // the curve would be over in 125 ms
+    const auto held = runGain (engine, samples (400.0), 0.5f);
+    check (approx (gainToDb (held.back()), -12.0f, 0.01f), "waits at the bottom of the curve for as long as the key is loud");
+
+    // OFFBEAT is lowest in its middle: a held key waits there, not at the start.
+    engine.setCurve (DuckCurve::shapes()[5].points);
+    runGain (engine, samples (300.0), 0.0f);
+    const auto offbeat = runGain (engine, samples (400.0), 0.5f);
+    check (approx (gainToDb (offbeat.front()), 0.0f, 0.01f) && approx (gainToDb (offbeat.back()), expectedDb (0.04f), 0.05f),
+           "OFFBEAT starts at unity and waits at its dip");
+}
+
 void testQuietKeyDoesNothing()
 {
     std::printf ("A key under the threshold:\n");
@@ -154,197 +294,103 @@ void testQuietKeyDoesNothing()
     check (unity && bare.getKeyDb() <= DuckerEngine::kFloorDb, "no sidechain is a silent key");
 }
 
-// ---------------------------------------------------------------------------
-// 4. Attack: the gain goes down in a straight line in dB over the Attack time.
-// ---------------------------------------------------------------------------
-void testAttackTime()
-{
-    std::printf ("Attack:\n");
-    DuckerEngine engine;
-    setUp (engine);
-    engine.setTimes (20.0f, 50.0f, 250.0f);
-    const auto gain = runGain (engine, samples (40.0), 0.5f);
-
-    const float half = gainToDb (gain[(size_t) samples (10.0)]);
-    check (half < -5.5f && half > -6.5f, "half way through a 20 ms attack it is down 6 dB (got " + std::to_string (half) + ")");
-    const float full = gainToDb (gain[(size_t) samples (20.5)]);
-    check (full < -11.9f && full > -12.1f, "and all 12 dB down once the attack is over");
-
-    bool falling = true;
-    for (size_t i = 1; i < gain.size(); ++i)
-        falling = falling && gain[i] <= gain[i - 1];
-    check (falling, "it only ever goes down while the key holds");
-}
-
-// ---------------------------------------------------------------------------
-// 5. Hold keeps it down after the key stops; then Release brings it back to
-//    exactly unity.
-// ---------------------------------------------------------------------------
-void testHoldThenRelease()
-{
-    std::printf ("Hold and release:\n");
-    DuckerEngine engine;
-    setUp (engine);
-    engine.setTimes (1.0f, 100.0f, 200.0f);
-    runGain (engine, samples (50.0), 0.5f);                      // fully ducked
-
-    // The key stops. Its detector takes a moment to fall under the threshold
-    // (and the hysteresis), then Hold starts.
-    const auto gain = runGain (engine, samples (600.0), 0.0f);
-    check (gainToDb (gain[(size_t) samples (80.0)]) < -11.9f, "still all the way down 80 ms after the key has gone (Hold 100 ms)");
-
-    // The detector lets go about 90 ms in (a 30 ms decay from -6 dBFS to
-    // 3 dB under the threshold); then 100 ms of hold. By 300 ms the 200 ms
-    // release is part way.
-    const float mid = gainToDb (gain[(size_t) samples (300.0)]);
-    check (mid > -11.0f && mid < -1.0f, "part way back up during the release (got " + std::to_string (mid) + " dB)");
-
-    bool rising = true;
-    for (size_t i = (size_t) samples (100.0); i < gain.size(); ++i)
-        rising = rising && gain[i] >= gain[i - 1];
-    check (rising, "it only ever comes back up once released");
-
-    check (juce::exactlyEqual (gain.back(), 1.0f) && engine.getDuck() == 0.0f, "and ends exactly at unity");
-}
-
-// ---------------------------------------------------------------------------
-// 6. Hysteresis: a key hovering just over and under the threshold doesn't
-//    make the gain chatter.
-// ---------------------------------------------------------------------------
 void testHysteresis()
 {
     std::printf ("A key at the threshold:\n");
     DuckerEngine engine;
     setUp (engine);
-    engine.setTimes (0.1f, 0.0f, 0.1f);
+    engine.setRate (0.25);
     runGain (engine, samples (20.0), dbToGain (-29.0f));          // just over: opens
     check (engine.isKeyOpen(), "opens just over the threshold");
     runGain (engine, samples (100.0), dbToGain (-31.0f));         // just under, within the hysteresis
-    check (engine.isKeyOpen() && engine.getDuck() > 0.999f, "and stays open 1 dB under it");
-    runGain (engine, samples (200.0), dbToGain (-36.0f));         // well under
-    check (! engine.isKeyOpen() && engine.getDuck() == 0.0f, "but lets go 6 dB under it");
+    check (engine.isKeyOpen() && engine.getDuck() > 0.999f, "and stays open, the curve held down, 1 dB under it");
+    runGain (engine, samples (400.0), dbToGain (-36.0f));         // well under
+    check (! engine.isKeyOpen() && engine.getDuck() == 0.0f, "but lets go 6 dB under it, and the curve plays out");
 }
 
 // ---------------------------------------------------------------------------
-// 7. Sync: one duck on every division of the host's beat, falling on the
-//    beat and back up before the next.
+// Smooth rounds off a step; with none, the step is taken in one sample.
 // ---------------------------------------------------------------------------
-void testSyncPulses()
+void testSmooth()
 {
-    std::printf ("Sync to the host's beat:\n");
-    DuckerEngine engine;
-    setUp (engine);
-    engine.setSource (DuckerEngine::Source::Sync);
-    engine.setTimes (1.0f, 0.0f, 100.0f);
-    engine.setRate (1.0);                                         // quarter notes
-
-    // 120 BPM: a quarter note is 24000 samples at 48 kHz. Play 2 s from bar 1,
-    // telling the engine the transport's position at each block as a host does.
-    const int block = 512;
-    const int total = 96000;
-    std::vector<float> gain;
-    double ppq = 0.0;
-    juce::AudioBuffer<float> buffer (2, block);
-    for (int done = 0; done < total; done += block)
+    std::printf ("Smooth:\n");
+    auto biggestStep = [] (float smoothMs)
     {
-        engine.setTransport (120.0, true, ppq);
-        for (int ch = 0; ch < 2; ++ch)
-            juce::FloatVectorOperations::fill (buffer.getWritePointer (ch), 1.0f, block);
-        engine.process (buffer, nullptr);
-        for (int s = 0; s < block; ++s)
-            gain.push_back (buffer.getSample (0, s));
-        ppq += block * 120.0 / 60.0 / sr;
-    }
-
-    int ducks = 0;
-    bool onTheBeat = true;
-    bool backUp = true;
-    for (int beat = 0; beat < 4; ++beat)
-    {
-        const int at = beat * 24000;
-        // The pulse lasts the 1 ms attack, then the 100 ms release begins.
-        const bool down = gainToDb (gain[(size_t) (at + samples (1.0))]) < -11.5f;
-        ducks += down ? 1 : 0;
-        onTheBeat = onTheBeat && down && (beat == 0 || juce::exactlyEqual (gain[(size_t) (at - 2)], 1.0f));
-        backUp = backUp && juce::exactlyEqual (gain[(size_t) (at + 23000)], 1.0f);
-    }
-    check (ducks == 4, "four ducks in four beats, the first on the transport's start (" + std::to_string (ducks) + ")");
-    check (onTheBeat, "each one falls on its beat, not before");
-    check (backUp, "and is back at unity before the next");
-
-    // Only one duck per beat: count the falls from unity.
-    int falls = 0;
-    for (size_t i = 1; i < gain.size(); ++i)
-        falls += (juce::exactlyEqual (gain[i - 1], 1.0f) && gain[i] < 1.0f) ? 1 : 0;
-    check (falls == 4, "exactly one per beat (" + std::to_string (falls) + ")");
+        DuckerEngine engine;
+        setUp (engine, DuckerEngine::Source::Sync);
+        engine.setSmooth (smoothMs);
+        double ppq = 0.0;
+        const auto gain = runGain (engine, quarterAt120 + samples (40.0), 0.0f, 256, &ppq);   // over the next beat's drop
+        float biggest = 0.0f;
+        for (size_t i = (size_t) quarterAt120 - 10; i < gain.size(); ++i)
+            biggest = juce::jmax (biggest, std::abs (gainToDb (gain[i]) - gainToDb (gain[i - 1])));
+        return std::make_pair (biggest, gainToDb (gain.back()));
+    };
+    const auto [hard, hardEnd] = biggestStep (0.0f);
+    const auto [soft, softEnd] = biggestStep (5.0f);
+    check (hard > 11.0f, "with none, the drop on the beat is one step (" + std::to_string (hard) + " dB)");
+    check (soft < 0.3f, "with 5 ms, no sample-to-sample step bigger than 0.3 dB (got " + std::to_string (soft) + ")");
+    check (softEnd < hardEnd + 0.6f, "and it still gets down with the curve");
 }
 
-// ---------------------------------------------------------------------------
-// 8. Sync with the transport stopped keeps time on its own at the host's tempo.
-// ---------------------------------------------------------------------------
-void testSyncFreeRuns()
+void testCurveChange()
 {
-    std::printf ("Sync with the transport stopped:\n");
+    std::printf ("A new curve:\n");
     DuckerEngine engine;
-    setUp (engine);
-    engine.setSource (DuckerEngine::Source::Sync);
-    engine.setTimes (1.0f, 0.0f, 50.0f);
-    engine.setRate (0.5);                                         // eighths
-    engine.setTransport (150.0, false, 0.0);                      // an eighth at 150 BPM = 9600 samples
+    setUp (engine, DuckerEngine::Source::Sync);
+    runGain (engine, 1000, 0.0f);
+    engine.setCurve ({ { 0.0f, 0.5f }, { 1.0f, 0.5f } });
+    const auto gain = runGain (engine, 2000, 0.0f);
+    check (approx (gainToDb (gain.front()), -6.0f, 0.01f) && approx (gainToDb (gain.back()), -6.0f, 0.01f),
+           "takes over from the next sample: a flat line halfway down is half of Depth");
 
-    const auto gain = runGain (engine, 48000, 0.0f);
-    int falls = 0;
-    for (size_t i = 1; i < gain.size(); ++i)
-        falls += (juce::exactlyEqual (gain[i - 1], 1.0f) && gain[i] < 1.0f) ? 1 : 0;
-    check (falls >= 4 && falls <= 5, "about five eighths in a second at 150 BPM (" + std::to_string (falls) + ")");
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    engine.setCurve ({ { 0.0f, nan }, { 1.0f, nan } });
+    const auto broken = runGain (engine, 256, 0.0f);
+    check (juce::exactlyEqual (broken.back(), 1.0f), "a curve that isn't numbers is unity, not silence");
 }
 
 // ---------------------------------------------------------------------------
-// 9. The DUCK key ducks by hand in either mode, and lets go.
+// The DUCK key: all of Depth, in either mode.
 // ---------------------------------------------------------------------------
 void testManualDuck()
 {
     std::printf ("The DUCK key:\n");
     DuckerEngine engine;
     setUp (engine);
-    engine.setTimes (1.0f, 0.0f, 20.0f);
     engine.setManualDuck (true);
-    runGain (engine, samples (20.0), 0.0f);
-    check (engine.getGainDb() < -11.9f, "held, it ducks with no key at all");
+    runGain (engine, samples (5.0), 0.0f);
+    check (approx (engine.getGainDb(), -12.0f, 0.01f), "held, it ducks with no key at all");
     engine.setManualDuck (false);
-    const auto gain = runGain (engine, samples (40.0), 0.0f);
-    check (juce::exactlyEqual (gain.back(), 1.0f), "released, it comes back to unity");
+    const auto gain = runGain (engine, samples (5.0), 0.0f);
+    check (juce::exactlyEqual (gain.back(), 1.0f), "let go, it comes straight back");
 
     engine.setSource (DuckerEngine::Source::Sync);
     engine.setManualDuck (true);
-    runGain (engine, samples (20.0), 0.0f);
-    check (engine.getGainDb() < -11.9f, "and it works in Sync too");
+    runGain (engine, samples (300.0), 0.0f);
+    check (approx (engine.getGainDb(), -12.0f, 0.01f), "and it holds all of Depth in Sync too");
 }
 
-// ---------------------------------------------------------------------------
-// 10. Turning Depth while ducked glides; it doesn't step.
-// ---------------------------------------------------------------------------
 void testDepthGlides()
 {
     std::printf ("Depth turned while ducked:\n");
     DuckerEngine engine;
     setUp (engine);
-    engine.setTimes (1.0f, 0.0f, 250.0f);
-    runGain (engine, samples (20.0), 0.5f);
+    engine.setManualDuck (true);
+    runGain (engine, samples (20.0), 0.0f);
     engine.setDepth (48.0f);
-    const auto gain = runGain (engine, samples (100.0), 0.5f);
+    const auto gain = runGain (engine, samples (100.0), 0.0f);
 
     float biggestStepDb = 0.0f;
     for (size_t i = 1; i < gain.size(); ++i)
         biggestStepDb = juce::jmax (biggestStepDb, std::abs (gainToDb (gain[i]) - gainToDb (gain[i - 1])));
     check (biggestStepDb < 0.05f, "no sample-to-sample step bigger than 0.05 dB (got " + std::to_string (biggestStepDb) + ")");
-    const float settled = gainToDb (gain.back());
-    check (settled < -47.9f && settled > -48.1f, "and it gets to the new depth");
+    check (approx (gainToDb (gain.back()), -48.0f, 0.1f), "and it gets to the new depth");
 }
 
 // ---------------------------------------------------------------------------
-// 11. Through a whole cycle with extreme settings the output stays finite and
-//     bounded, and repeated ducks don't build anything up.
+// Through many hits with extreme settings the output stays finite and
+// bounded, and repeated ducks don't build anything up.
 // ---------------------------------------------------------------------------
 void testBoundedAndRepeatable()
 {
@@ -352,7 +398,7 @@ void testBoundedAndRepeatable()
     DuckerEngine engine;
     setUp (engine);
     engine.setDepth (60.0f);
-    engine.setTimes (0.1f, 0.0f, 5.0f);
+    engine.setRate (0.25);
 
     bool finite = true;
     bool bounded = true;
@@ -381,9 +427,6 @@ void testBoundedAndRepeatable()
     check (juce::exactlyEqual (runGain (engine, 64, 0.0f).back(), 1.0f), "and it ends back at unity");
 }
 
-// ---------------------------------------------------------------------------
-// 12. A setting that isn't a number is ignored.
-// ---------------------------------------------------------------------------
 void testNonFiniteSettingsIgnored()
 {
     std::printf ("Settings that aren't numbers:\n");
@@ -393,7 +436,8 @@ void testNonFiniteSettingsIgnored()
     const float inf = std::numeric_limits<float>::infinity();
     engine.setThreshold (nan);
     engine.setDepth (inf);
-    engine.setTimes (nan, inf, nan);
+    engine.setSmooth (nan);
+    engine.setShift (inf);
     engine.setRate (std::numeric_limits<double>::quiet_NaN());
     engine.setTransport (nan, true, std::numeric_limits<double>::quiet_NaN());
 
@@ -401,13 +445,9 @@ void testNonFiniteSettingsIgnored()
     bool finite = true;
     for (float g : gain)
         finite = finite && std::isfinite (g);
-    const float settled = gainToDb (gain.back());
-    check (finite && settled < -11.9f && settled > -12.1f, "the engine keeps its last good settings and works as before");
+    check (finite && approx (gainToDb (gain.back()), -12.0f, 0.01f), "the engine keeps its last good settings and works as before");
 }
 
-// ---------------------------------------------------------------------------
-// 13. reset() goes back to rest.
-// ---------------------------------------------------------------------------
 void testReset()
 {
     std::printf ("Reset:\n");
@@ -419,10 +459,9 @@ void testReset()
     const auto gain = runGain (engine, 256, 0.0f);
     check (juce::exactlyEqual (gain.front(), 1.0f) && juce::exactlyEqual (gain.back(), 1.0f), "and so is the sound");
 }
-}
 
 /** The face's reading of the input: its peak over the block, before the duck. */
-static void testInputLevel()
+void testInputLevel()
 {
     std::printf ("Input level for the face:\n");
     DuckerEngine engine;
@@ -449,17 +488,21 @@ static void testInputLevel()
     engine.process (buffer, nullptr);
     check (approx (engine.getInputDb(), DuckerEngine::kFloorDb), "and back to the floor in silence");
 }
+}
 
 int main()
 {
+    testCurveShape();
     testUnityPassthrough();
-    testKeyDucksByDepth();
-    testQuietKeyDoesNothing();
-    testAttackTime();
-    testHoldThenRelease();
-    testHysteresis();
-    testSyncPulses();
+    testSyncFollowsCurve();
     testSyncFreeRuns();
+    testShift();
+    testKeyStartsCurve();
+    testKeyHoldsAtLowest();
+    testQuietKeyDoesNothing();
+    testHysteresis();
+    testSmooth();
+    testCurveChange();
     testManualDuck();
     testDepthGlides();
     testBoundedAndRepeatable();

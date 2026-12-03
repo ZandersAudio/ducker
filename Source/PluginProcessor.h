@@ -10,10 +10,12 @@
 
     Thin host wrapper around DuckerEngine. Owns the parameter tree (APVTS) and
     feeds the engine each block, with the sidechain bus as its key and the
-    host's transport for Sync; the real DSP lives in DuckerEngine.h. Its
-    presets (Zanders::PresetManager) are .ducker files holding the sound; the
-    DUCK key is the performance and stays out of them.
-*/class DuckerAudioProcessor : public juce::AudioProcessor
+    host's transport for Sync; the real DSP lives in DuckerEngine.h. It keeps
+    the drawn duck curve (DuckCurve.h) beside the parameters. Its presets
+    (Zanders::PresetManager) are .ducker files holding the sound, curve and
+    all; the DUCK key is the performance and stays out of them.
+*/
+class DuckerAudioProcessor : public juce::AudioProcessor
 {
 public:
     DuckerAudioProcessor();
@@ -66,18 +68,25 @@ public:
     // Live engine state for the editor (read-only, thread-safe). Not parameters:
     // these are derived DSP state, polled by the editor's animation timer.
     float getDuck() const noexcept       { return engine.getDuck(); }
+    float getPhase() const noexcept      { return engine.getPhase(); }
+    float getCurveValue() const noexcept { return engine.getCurveValue(); }
     float getGainDb() const noexcept     { return engine.getGainDb(); }
     float getKeyDb() const noexcept      { return engine.getKeyDb(); }
     bool  isKeyOpen() const noexcept     { return engine.isKeyOpen(); }
-    float getPulsePhase() const noexcept { return engine.getPulsePhase(); }
     float getInputDb() const noexcept    { return engine.getInputDb(); }
 
-    /** Which face the editor shows: The Press, or Possessed. It isn't a
-        parameter and no preset holds it: it rides on the plug-in's state, so
-        it comes back with the project. Message thread only. */
-    enum class Face { press, possessed };
-    Face getFace() const;
-    void setFace (Face);
+    /** The drawn duck curve. It isn't a parameter (a host can't automate a
+        list of points): presets and the project keep it beside the
+        parameters. Safe from any thread. */
+    DuckCurve::Points getCurve() const;
+
+    /** Sets the curve (made legal first: see DuckCurve::sanitised()). From the
+        editor, tells the host the project has changed. */
+    enum class CurveChange { fromEditor, fromState };
+    void setCurve (const DuckCurve::Points&, CurveChange = CurveChange::fromEditor);
+
+    /** Counts up each time the curve changes, so the editor knows to redraw it. */
+    int getCurveVersion() const noexcept { return curveVersion.load (std::memory_order_relaxed); }
 
     /** The host's tempo as last seen, for the face. */
     float getTempo() const noexcept { return tempoPublished.load (std::memory_order_relaxed); }
@@ -88,8 +97,16 @@ public:
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
 
+    /** presetConfig() with the hooks that keep the curve in presets and the project. */
+    Zanders::PresetManager::Config presetConfigWithCurve();
+
+    // The curve, under a lock: a host may save the state on any thread.
+    DuckCurve::Points        curve { DuckCurve::defaultPoints() };
+    juce::CriticalSection    curveLock;
+    std::atomic<int>         curveVersion { 0 };
+
     juce::AudioProcessorValueTreeState apvts;
-    Zanders::PresetManager presets { apvts, presetConfig() };
+    Zanders::PresetManager presets { apvts, presetConfigWithCurve() };
 
     DuckerEngine engine;
 
@@ -97,9 +114,8 @@ private:
     std::atomic<float>* sourceParam    = nullptr;
     std::atomic<float>* thresholdParam = nullptr;
     std::atomic<float>* depthParam     = nullptr;
-    std::atomic<float>* attackParam    = nullptr;
-    std::atomic<float>* holdParam      = nullptr;
-    std::atomic<float>* releaseParam   = nullptr;
+    std::atomic<float>* smoothParam    = nullptr;
+    std::atomic<float>* shiftParam     = nullptr;
     std::atomic<float>* rateParam      = nullptr;
 
     std::atomic<float> tempoPublished { 120.0f };

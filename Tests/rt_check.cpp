@@ -33,7 +33,7 @@ int main()
     for (int b = 0; b < blocks; ++b)
     {
         // A sine on the main bus, and on the key a burst every eighth block,
-        // so the envelope attacks, holds and releases over and over.
+        // so the curve starts, holds and plays out over and over.
         for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
         {
             auto* d = buffer.getWritePointer (ch);

@@ -73,21 +73,21 @@ int main (int argc, char** argv)
     bench.title ("DSP @48k/512").unit ("block").warmup (100).minEpochIterations (2000);
 
     // --- Tier 1: keyed and held down (the key never leaves the buffer) ------
+    set ("source", 0.0f);                       // KEY (a fresh Ducker starts on SYNC)
     pump (8, 0.8f);
     fill (0.8f);
     bench.run ("processBlock", timedBlock);
 
     // --- Tier 2: at rest, a silent key ---------------------------------------
-    pump (64, 0.0f);                            // let the key and the release go
+    pump (64, 0.0f);                            // let the key go and the curve play out
     fill (0.0f);
     bench.run ("processBlock (running)", timedBlock);
 
-    // --- Tier 3: synced sixteenths with short ramps --------------------------
+    // --- Tier 3: synced sixteenths, the curve moving every sample -----------
     set ("source", 1.0f);
     set ("rate", 4.0f);                         // 1/16
-    set ("attack", 2.0f);
-    set ("hold", 0.0f);
-    set ("release", 40.0f);
+    set ("smooth", 2.0f);
+    proc.setCurve (DuckCurve::shapes()[0].points);   // PUMP
     pump (8, 0.0f);
     fill (0.0f);
     bench.run ("processBlock (sync)", timedBlock);

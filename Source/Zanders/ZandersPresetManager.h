@@ -2,6 +2,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <atomic>
+#include <functional>
 #include <utility>
 #include <vector>
 
@@ -36,6 +37,24 @@ namespace Zanders
         {
             juce::String name;
             std::vector<std::pair<juce::String, float>> values;
+            juce::ValueTree extra;   // its Config::Extra settings, or none for their defaults
+        };
+
+        /** Settings that make the sound but aren't parameters (Ducker's drawn
+            curve), kept as one child tree of type `tag` in every preset and in
+            the saved state. Optional: with no tag, a preset is parameters only. */
+        struct Extra
+        {
+            juce::Identifier tag;
+            /** The settings as they are now, as a tree of type `tag`. Called
+                on any thread (copyState()), so it must be safe to. */
+            std::function<juce::ValueTree()> capture;
+            /** Sets them from a tree of type `tag`; given an invalid tree (a
+                preset or state from before they existed, or Init), it returns
+                them to their defaults. Message thread. */
+            std::function<void (const juce::ValueTree&)> apply;
+
+            bool isUsed() const { return tag.isValid() && capture != nullptr && apply != nullptr; }
         };
 
         struct Config
@@ -45,6 +64,7 @@ namespace Zanders
             juce::Identifier     presetTag;       // the files' root element
             juce::StringArray    leftOut;         // parameter IDs a preset doesn't hold
             std::vector<Factory> factory;
+            Extra                extra;
         };
 
         PresetManager (juce::AudioProcessorValueTreeState& state, Config config);
@@ -136,6 +156,9 @@ namespace Zanders
 
     private:
         juce::String notAPreset (const juce::File& file) const;
+
+        /** Adds the Extra settings, as they are now, to a preset or a copy of the state. */
+        void addExtra (juce::ValueTree& tree) const;
         juce::String writeAs (const juce::String& name);
 
         /** `typed` made legal as a file name, without leading dots and spaces. */

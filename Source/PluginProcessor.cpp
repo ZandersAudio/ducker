@@ -7,9 +7,8 @@ namespace ParamID
     static constexpr const char* source    = "source";
     static constexpr const char* threshold = "threshold";
     static constexpr const char* depth     = "depth";
-    static constexpr const char* attack    = "attack";
-    static constexpr const char* hold      = "hold";
-    static constexpr const char* release   = "release";
+    static constexpr const char* smooth    = "smooth";
+    static constexpr const char* shift     = "shift";
     static constexpr const char* rate      = "rate";
 }
 
@@ -24,9 +23,8 @@ DuckerAudioProcessor::DuckerAudioProcessor()
     sourceParam    = apvts.getRawParameterValue (ParamID::source);
     thresholdParam = apvts.getRawParameterValue (ParamID::threshold);
     depthParam     = apvts.getRawParameterValue (ParamID::depth);
-    attackParam    = apvts.getRawParameterValue (ParamID::attack);
-    holdParam      = apvts.getRawParameterValue (ParamID::hold);
-    releaseParam   = apvts.getRawParameterValue (ParamID::release);
+    smoothParam    = apvts.getRawParameterValue (ParamID::smooth);
+    shiftParam     = apvts.getRawParameterValue (ParamID::shift);
     rateParam      = apvts.getRawParameterValue (ParamID::rate);
 }
 
@@ -40,7 +38,7 @@ DuckerAudioProcessor::createParameterLayout()
     layout.add (std::make_unique<AudioParameterBool> (
         ParameterID { ParamID::duck, 1 }, "Duck", false));
 
-    // What triggers the duck. Index 0 = Key (the sidechain), 1 = Sync (the host's
+    // What starts the curve. Index 0 = Key (the sidechain), 1 = Sync (the host's
     // beat). Sync is the default, so a fresh Ducker pumps with no routing at all.
     layout.add (std::make_unique<AudioParameterChoice> (
         ParameterID { ParamID::source, 1 }, "Source",
@@ -58,23 +56,21 @@ DuckerAudioProcessor::createParameterLayout()
         ParameterID { ParamID::depth, 1 }, "Depth",
         NormalisableRange<float> (0.0f, DuckerEngine::kMaxDepthDb, 0.1f, 0.5f), 12.0f, dB));
 
-    // Times skewed toward the short end where the musically useful values live.
-    layout.add (std::make_unique<AudioParameterFloat> (
-        ParameterID { ParamID::attack, 1 }, "Attack",
-        NormalisableRange<float> (0.1f, 500.0f, 0.1f, 0.3f), 5.0f, ms));
-
-    layout.add (std::make_unique<AudioParameterFloat> (
-        ParameterID { ParamID::hold, 1 }, "Hold",
-        NormalisableRange<float> (0.0f, 2000.0f, 1.0f, 0.4f), 50.0f, ms));
-
-    layout.add (std::make_unique<AudioParameterFloat> (
-        ParameterID { ParamID::release, 1 }, "Release",
-        NormalisableRange<float> (5.0f, 5000.0f, 1.0f, 0.3f), 250.0f, ms));
-
-    // Sync's division of the beat, in the order of rateQuarters.
+    // The curve's length, one division of the beat, in the order of rateQuarters.
     layout.add (std::make_unique<AudioParameterChoice> (
         ParameterID { ParamID::rate, 1 }, "Rate",
         StringArray { "1/1", "1/2", "1/4", "1/8", "1/16" }, 2));
+
+    // Smooth skewed toward the short end, where a step stops clicking.
+    layout.add (std::make_unique<AudioParameterFloat> (
+        ParameterID { ParamID::smooth, 1 }, "Smooth",
+        NormalisableRange<float> (0.0f, DuckerEngine::kMaxSmoothMs, 0.1f, 0.5f), 2.0f, ms));
+
+    // How far the curve moves through the division: later to the right.
+    layout.add (std::make_unique<AudioParameterFloat> (
+        ParameterID { ParamID::shift, 1 }, "Shift",
+        NormalisableRange<float> (-50.0f, 50.0f, 1.0f), 0.0f,
+        AudioParameterFloatAttributes().withLabel ("%")));
 
     return layout;
 }
@@ -156,7 +152,8 @@ void DuckerAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
                                                   : DuckerEngine::Source::Key);
     engine.setThreshold (thresholdParam->load());
     engine.setDepth (depthParam->load());
-    engine.setTimes (attackParam->load(), holdParam->load(), releaseParam->load());
+    engine.setSmooth (smoothParam->load());
+    engine.setShift (shiftParam->load() * 0.01f);
     engine.setRate (rateQuarters[rateIndex]);
     engine.setTransport (bpm, playing, ppq);
 
@@ -164,10 +161,10 @@ void DuckerAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
 }
 
 // --- Presets -----------------------------------------------------------------
-// Each factory preset lists only what differs from the defaults (Source Key,
-// Threshold -30 dB, Depth 12 dB, Attack 5 ms, Hold 50 ms, Release 250 ms,
-// Rate 1/4). Source is the choice's index: 0 = Key, 1 = Sync. Rate's index
-// runs 0 = 1/1 to 4 = 1/16.
+// Each factory preset lists only what differs from the defaults (Source Sync,
+// Threshold -30 dB, Depth 12 dB, Rate 1/4, Smooth 2 ms, Shift 0 %), and the
+// curve it draws: one of the SHAPE keys' (DuckCurve::shapes()). Source is the
+// choice's index: 0 = Key, 1 = Sync. Rate's index runs 0 = 1/1 to 4 = 1/16.
 
 Zanders::PresetManager::Config DuckerAudioProcessor::presetConfig()
 {
@@ -176,48 +173,63 @@ Zanders::PresetManager::Config DuckerAudioProcessor::presetConfig()
     config.fileExtension = ".ducker";
     config.presetTag     = "DUCKER_PRESET";
     config.leftOut       = { ParamID::duck };   // the DUCK key is the performance, not the sound
+    config.extra.tag     = DuckCurve::curveTag();
 
-    constexpr float key     = 0.0f;
-    constexpr float sync    = 1.0f;
-    constexpr float eighth  = 3.0f;
-    constexpr float half    = 1.0f;
+    constexpr float key    = 0.0f;
+    constexpr float half   = 1.0f;
+    constexpr float eighth = 3.0f;
+    const auto shape = [] (size_t i) { return DuckCurve::toTree (DuckCurve::shapes()[i].points); };
+    enum : size_t { pump, snap, gate, ramp, swell, offbeat };
     config.factory = {
-        // Music under a voice: a gentle dip that waits for the sentence to end before coming back.
-        { "Voice Over",      { { ParamID::source, key },       { ParamID::threshold, -36.0f }, { ParamID::depth, 9.0f },  { ParamID::attack, 20.0f },
-                               { ParamID::hold, 400.0f },      { ParamID::release, 900.0f } } },
-        // Bass keyed from the kick: out of the way on every hit, straight back after.
-        { "Kick Duck",       { { ParamID::source, key },       { ParamID::threshold, -20.0f }, { ParamID::depth, 18.0f }, { ParamID::attack, 1.0f },
-                               { ParamID::hold, 10.0f },       { ParamID::release, 140.0f } } },
+        // Music under a voice: a gentle dip that waits for the sentence to end before swelling back.
+        { "Voice Over",      { { ParamID::source, key },  { ParamID::threshold, -36.0f }, { ParamID::depth, 9.0f },
+                               { ParamID::rate, half },   { ParamID::smooth, 12.0f } },                          shape (swell) },
+        // Bass keyed from the kick: out of the way on every hit, snapped straight back.
+        { "Kick Duck",       { { ParamID::source, key },  { ParamID::threshold, -20.0f }, { ParamID::depth, 18.0f },
+                               { ParamID::smooth, 1.0f } },                                                       shape (snap) },
         // The pumping pad on every quarter note, no sidechain needed.
-        { "Sync Pump",       { { ParamID::source, sync },      { ParamID::depth, 30.0f }, { ParamID::attack, 2.0f },
-                               { ParamID::hold, 0.0f },        { ParamID::release, 320.0f } } },
+        { "Sync Pump",       { { ParamID::depth, 30.0f } },                                                       shape (pump) },
         // A hard eighth-note chop: the sound cut out and snapped back.
-        { "Eighth Chop",     { { ParamID::source, sync },      { ParamID::rate, eighth }, { ParamID::depth, 48.0f },
-                               { ParamID::attack, 1.0f },      { ParamID::hold, 60.0f },  { ParamID::release, 30.0f } } },
+        { "Eighth Chop",     { { ParamID::rate, eighth }, { ParamID::depth, 48.0f }, { ParamID::smooth, 1.0f } }, shape (gate) },
         // A slow swell back up over every half note.
-        { "Half-Time Swell", { { ParamID::source, sync },      { ParamID::rate, half },   { ParamID::depth, 18.0f },
-                               { ParamID::attack, 10.0f },     { ParamID::hold, 0.0f },   { ParamID::release, 900.0f } } },
+        { "Half-Time Swell", { { ParamID::rate, half },   { ParamID::depth, 18.0f }, { ParamID::smooth, 4.0f } }, shape (swell) },
+        // The beat pushed back: down between the quarter notes, up on them.
+        { "Offbeat",         { { ParamID::depth, 24.0f } },                                                       shape (offbeat) },
         // Barely there: just enough room for the key to come through.
-        { "Gentle Duck",     { { ParamID::source, key },       { ParamID::depth, 4.0f },       { ParamID::attack, 30.0f }, { ParamID::hold, 100.0f },
-                               { ParamID::release, 600.0f } } },
+        { "Gentle Duck",     { { ParamID::source, key },  { ParamID::depth, 4.0f }, { ParamID::smooth, 6.0f } },  shape (pump) },
     };
     return config;
 }
 
-namespace
+Zanders::PresetManager::Config DuckerAudioProcessor::presetConfigWithCurve()
 {
-    const juce::Identifier faceId { "face" };
-    constexpr const char* possessedName = "possessed";
+    auto config = presetConfig();
+    config.extra.capture = [this] { return DuckCurve::toTree (getCurve()); };
+    config.extra.apply   = [this] (const juce::ValueTree& tree)
+    {
+        setCurve (DuckCurve::fromTree (tree), CurveChange::fromState);   // none: the default curve
+    };
+    return config;
 }
 
-DuckerAudioProcessor::Face DuckerAudioProcessor::getFace() const
+DuckCurve::Points DuckerAudioProcessor::getCurve() const
 {
-    return apvts.state.getProperty (faceId).toString() == possessedName ? Face::possessed : Face::press;
+    const juce::ScopedLock lock (curveLock);
+    return curve;
 }
 
-void DuckerAudioProcessor::setFace (Face face)
+void DuckerAudioProcessor::setCurve (const DuckCurve::Points& points, CurveChange change)
 {
-    apvts.state.setProperty (faceId, face == Face::possessed ? possessedName : "press", nullptr);
+    const auto legal = DuckCurve::sanitised (points);
+    {
+        const juce::ScopedLock lock (curveLock);
+        curve = legal;
+    }
+    engine.setCurve (legal);
+    curveVersion.fetch_add (1, std::memory_order_relaxed);
+
+    if (change == CurveChange::fromEditor)
+        updateHostDisplay (ChangeDetails().withNonParameterStateChanged (true));
 }
 
 juce::AudioProcessorEditor* DuckerAudioProcessor::createEditor()

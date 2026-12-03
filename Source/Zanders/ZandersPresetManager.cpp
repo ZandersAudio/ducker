@@ -90,6 +90,7 @@ namespace Zanders
             {
                 auto copy = state.copyState();
                 const auto name = getCurrentName();
+                addExtra (copy);
                 if (activeChanges.load() == 0 && changeGeneration.load() == generation)
                 {
                     copy.setProperty (currentNameId, name, nullptr);
@@ -103,6 +104,7 @@ namespace Zanders
         }
 
         auto copy = state.copyState();
+        addExtra (copy);
         copy.setProperty (currentNameId, juce::String(), nullptr);
         return copy;
     }
@@ -113,7 +115,23 @@ namespace Zanders
         setCurrentName (savedState.getProperty (currentNameId).toString());
         auto parameters = savedState.createCopy();
         parameters.removeProperty (currentNameId, nullptr);   // the name lives here, not on the live tree
+        juce::ValueTree extra;
+        if (config.extra.isUsed())
+        {
+            extra = parameters.getChildWithName (config.extra.tag);
+            parameters.removeChild (extra, nullptr);           // and the extra settings with the plug-in
+        }
         state.replaceState (parameters);
+        if (config.extra.isUsed())
+            config.extra.apply (extra);
+    }
+
+    void PresetManager::addExtra (juce::ValueTree& tree) const
+    {
+        if (! config.extra.isUsed())
+            return;
+        if (auto extra = config.extra.capture(); extra.hasType (config.extra.tag))
+            tree.appendChild (extra, nullptr);
     }
 
     juce::String PresetManager::normalisedName (const juce::String& typed)
@@ -163,6 +181,7 @@ namespace Zanders
                 value.setProperty ("value", withId->convertFrom0to1 (withId->getValue()), nullptr);
                 preset.appendChild (value, nullptr);
             }
+        addExtra (preset);
         return preset;
     }
 
@@ -187,6 +206,8 @@ namespace Zanders
             withId->setValueNotifyingHost (normalised);
             withId->endChangeGesture();
         }
+        if (config.extra.isUsed())
+            config.extra.apply (preset.getChildWithName (config.extra.tag));
         return true;
     }
 
@@ -329,6 +350,8 @@ namespace Zanders
             parameter.setProperty ("value", value, nullptr);
             preset.appendChild (parameter, nullptr);
         }
+        if (config.extra.isUsed() && factory.extra.hasType (config.extra.tag))
+            preset.appendChild (factory.extra.createCopy(), nullptr);
         return preset;
     }
 

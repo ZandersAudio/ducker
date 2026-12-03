@@ -1,49 +1,49 @@
 #pragma once
 
 #include <juce_audio_basics/juce_audio_basics.h>
+#include "DuckCurve.h"
 #include "RtSafety.h"
+#include <array>
 #include <atomic>
 #include <cmath>
-#include <limits>
 
 /**
     DuckerEngine
 
     The DSP heart of the ducker, deliberately kept free of any host / plugin
     plumbing so it can be unit-tested or reused on its own. Audio thread only,
-    apart from prepare() and reset() (message thread, before playback) and the
+    apart from prepare(), reset() and setCurve() (message thread) and the
     published getters (any thread).
 
-    Model: one duck envelope `duck` in [0, 1] turns the signal down by
-    `duck * depth` decibels:
+    Model: a drawn curve (DuckCurve) gives the gain over one Rate division,
+    from g = 1 (unity) down to g = 0 (all of Depth):
 
-        duck == 0  -> unity, and the samples pass through untouched
-        duck == 1  -> the full Depth of reduction
+        gain in dB = -(1 - g) * Depth
 
-    The envelope rises over Attack while the duck is held, stays down for
-    Hold once nothing holds it any more, then comes back up over Release. It
-    moves in a straight line in decibels, so the gain glides like a fader
-    rather than stepping.
+    A playhead runs through the curve once per division:
 
-    What holds the duck down:
+        Sync   -> on the host's beat: every division plays the curve from its
+                  start. With the transport playing it follows the host's
+                  position; stopped, it keeps time on its own at the host's
+                  tempo.
+        Key    -> on the sidechain key: each time the key rises over Threshold
+                  (with a little hysteresis, so a key hovering at the
+                  threshold doesn't chatter) the curve starts again, waits at
+                  its lowest point while the key stays loud, then plays out
+                  and stays at its end until the next hit.
+        DUCK   -> the manual key: all of Depth, for as long as it is down, in
+                  either mode (a radio desk's talkover).
 
-        Key    -> the sidechain key, while its level is above Threshold (with
-                  a little hysteresis, so a key hovering at the threshold
-                  doesn't chatter).
-        Sync   -> a pulse on every Rate division of the host's beat, as long
-                  as Attack: the duck falls on the beat, holds and recovers.
-                  With the transport playing it follows the host's position;
-                  stopped, it keeps time on its own at the host's tempo.
-        DUCK   -> the manual key, held for as long as it is down, in either
-                  mode (a radio desk's talkover).
+    Shift moves the curve later (or earlier) through the division; Smooth
+    rounds off any step in it, so a hard GATE doesn't click.
 */
 class DuckerEngine
 {
 public:
-    /** What triggers the duck. */
+    /** What starts the curve. */
     enum class Source { Key, Sync };
 
-    DuckerEngine() = default;
+    DuckerEngine() { setCurve (DuckCurve::defaultPoints()); }
 
     /** Sizes the per-sample steps for the sample rate. Call before process(),
         off the audio thread. Nothing is allocated, so the engine is ready the
@@ -56,37 +56,35 @@ public:
         // The key detector: an instant peak follower with a short decay.
         detectorDecay = (float) std::exp (-1.0 / (kDetectorReleaseMs * 0.001 * sr));
         depthStep     = (float) (kDepthSmoothDb * 1000.0 / (kDepthSmoothMs * sr));
-        updateSteps();
+        updateSmoothing();
         reset();
     }
 
-    /** Back to rest: no duck, no key, the beat clock at zero. */
+    /** Back to rest: the curve at its end, no key, the beat clock at zero. */
     void reset()
     {
-        duck        = 0.0f;
-        detector    = 0.0f;
-        keyOpen     = false;
-        holdLeft    = 0;
-        pulseLeft   = 0;
-        depthNow    = depthDb;
-        beat        = 0.0;
-        lastSlot    = std::numeric_limits<long long>::min();
-        wasPlaying  = false;
-        cachedDuck  = 0.0f;
-        cachedDepth = depthNow;
-        cachedGain  = 1.0f;
+        detector   = 0.0f;
+        keyOpen    = false;
+        keyPhase   = kKeyIdle;
+        depthNow   = depthDb;
+        beat       = 0.0;
+        curveNow   = curveEnd();
+        phaseNow   = 1.0f;
+        cachedDb   = 0.0f;
+        cachedGain = 1.0f;
 
-        duckPublished.store (0.0f, std::memory_order_relaxed);
-        gainPublished.store (0.0f, std::memory_order_relaxed);
+        duckPublished.store (1.0f - curveNow, std::memory_order_relaxed);
+        curvePublished.store (curveNow, std::memory_order_relaxed);
+        phasePublished.store (1.0f, std::memory_order_relaxed);
+        gainPublished.store (-(1.0f - curveNow) * depthNow, std::memory_order_relaxed);
         keyPublished.store (kFloorDb, std::memory_order_relaxed);
         inputPublished.store (kFloorDb, std::memory_order_relaxed);
         keyOpenPublished.store (false, std::memory_order_relaxed);
-        pulsePublished.store (0.0f, std::memory_order_relaxed);
     }
 
     //==============================================================================
     // Settings. Each one is noexcept, clamps to its range and ignores a value
-    // that isn't a finite number: one NaN reaching the envelope would leave the
+    // that isn't a finite number: one NaN reaching the gain would leave the
     // output silent until the next prepare().
 
     void setSource (Source s) noexcept { source = s; }
@@ -94,32 +92,38 @@ public:
     /** The manual DUCK key. */
     void setManualDuck (bool held) noexcept { manual = held; }
 
-    /** The key level, in dBFS, above which Key mode ducks. */
+    /** The key level, in dBFS, above which Key mode starts the curve. */
     void setThreshold (float db) noexcept
     {
         if (std::isfinite (db))
             thresholdDb = juce::jlimit (kFloorDb, 0.0f, db);
     }
 
-    /** How far the signal goes down, in dB (0 to 60; positive means down). */
+    /** How far the signal goes down at the curve's bottom, in dB (0 to 60). */
     void setDepth (float db) noexcept
     {
         if (std::isfinite (db))
             depthDb = juce::jlimit (0.0f, kMaxDepthDb, db);
     }
 
-    /** Attack, Hold and Release, in milliseconds. */
-    void setTimes (float attack, float hold, float release) noexcept
+    /** How long the gain takes to follow a step in the curve, in ms (0 to 50). */
+    void setSmooth (float ms) noexcept
     {
-        bool changed = false;
-        if (std::isfinite (attack))  { attackMs  = juce::jlimit (kMinRampMs, 5000.0f, attack);  changed = true; }
-        if (std::isfinite (hold))    { holdMs    = juce::jlimit (0.0f, 5000.0f, hold);          changed = true; }
-        if (std::isfinite (release)) { releaseMs = juce::jlimit (kMinRampMs, 10000.0f, release); changed = true; }
-        if (changed)
-            updateSteps();
+        if (std::isfinite (ms) && ! juce::exactlyEqual (juce::jlimit (0.0f, kMaxSmoothMs, ms), smoothMs))
+        {
+            smoothMs = juce::jlimit (0.0f, kMaxSmoothMs, ms);
+            updateSmoothing();
+        }
     }
 
-    /** Sync mode's division, in quarter notes (1 = a quarter note, 0.25 = a sixteenth). */
+    /** How far the curve moves through the division, -0.5 (half earlier) to +0.5 (half later). */
+    void setShift (float fraction) noexcept
+    {
+        if (std::isfinite (fraction))
+            shift = juce::jlimit (-0.5f, 0.5f, fraction);
+    }
+
+    /** The curve's length: one division, in quarter notes (1 = a quarter note, 0.25 = a sixteenth). */
     void setRate (double quarters) noexcept
     {
         if (std::isfinite (quarters))
@@ -138,12 +142,32 @@ public:
             hostPpq = ppqAtBlockStart;
     }
 
+    /** The curve, sampled into the engine's table. Message thread: the audio
+        thread reads the table as it is written, so a block may hear a mix of
+        the old curve and the new one (which Smooth hides). */
+    void setCurve (const DuckCurve::Points& points) noexcept
+    {
+        for (size_t i = 0; i < kTableSize; ++i)
+        {
+            const float v = DuckCurve::valueAt (points, (float) i / (float) (kTableSize - 1));
+            table[i].store (std::isfinite (v) ? juce::jlimit (0.0f, 1.0f, v) : 1.0f, std::memory_order_relaxed);
+        }
+        const float lowest = DuckCurve::lowestX (points);
+        holdAt.store (std::isfinite (lowest) ? juce::jlimit (0.0f, 1.0f, lowest) : 0.0f, std::memory_order_relaxed);
+    }
+
     //==============================================================================
     // Live state for the face, published once per block. Lock-free and safe to
     // read from any thread.
 
-    /** The duck envelope, 0 (at rest) to 1 (all the way down). */
+    /** How far down the curve has the signal, 0 (at unity) to 1 (all of Depth). */
     float getDuck() const noexcept { return duckPublished.load (std::memory_order_relaxed); }
+
+    /** Where the playhead is in the curve, 0 to 1 (Shift included): the bead's x. */
+    float getPhase() const noexcept { return phasePublished.load (std::memory_order_relaxed); }
+
+    /** The curve's height where the playhead is, smoothed, 0 to 1: the bead's y. */
+    float getCurveValue() const noexcept { return curvePublished.load (std::memory_order_relaxed); }
 
     /** The gain change being applied now, in dB (0 or below). */
     float getGainDb() const noexcept { return gainPublished.load (std::memory_order_relaxed); }
@@ -158,14 +182,14 @@ public:
     /** Whether the key is above the threshold. */
     bool isKeyOpen() const noexcept { return keyOpenPublished.load (std::memory_order_relaxed); }
 
-    /** How far through the current Sync division the beat is, 0 to 1. */
-    float getPulsePhase() const noexcept { return pulsePublished.load (std::memory_order_relaxed); }
-
     /** The quietest level the detector reports, in dBFS. */
     static constexpr float kFloorDb = -60.0f;
 
     /** The most Depth there is, in dB. */
     static constexpr float kMaxDepthDb = 60.0f;
+
+    /** The most Smooth there is, in ms. */
+    static constexpr float kMaxSmoothMs = 50.0f;
 
     //==============================================================================
     /** Ducks `buffer` in place, keyed by `key` (the sidechain: nullptr, or no
@@ -188,8 +212,11 @@ public:
             inputPeak = juce::jmax (inputPeak, buffer.getMagnitude (ch, 0, numSamples));
         inputDbNow = inputPeak > kFloorGain ? juce::Decibels::gainToDecibels (inputPeak, kFloorDb) : kFloorDb;
 
-        startBlockClock();
-        const double beatsPerSample = tempo / (60.0 * sr);
+        if (hostPlaying)
+            beat = hostPpq;   // follow the host's position while it plays
+
+        const double divisionsPerSample = tempo / (60.0 * sr * rateQuarters);
+        const float  hold = holdAt.load (std::memory_order_relaxed);
 
         for (int s = 0; s < numSamples; ++s)
         {
@@ -198,16 +225,45 @@ public:
             if (keyed)
                 for (int ch = 0; ch < keyCh; ++ch)
                     peak = juce::jmax (peak, std::abs (key->getSample (ch, s)));
+            const bool wasOpen = keyOpen;
             detectKey (peak);
 
-            // 2) Sync's pulse on each division of the beat.
-            advanceBeat (beatsPerSample);
+            // 2) Where the playhead is in the curve, and the curve there.
+            float target = 1.0f;
+            if (source == Source::Sync)
+            {
+                const double division = beat / rateQuarters;
+                const float  into     = (float) (division - std::floor (division));
+                phaseNow = wrap01 (into - shift);
+                target   = curveAt (phaseNow);
+            }
+            else
+            {
+                if (keyOpen && ! wasOpen)
+                    keyPhase = 0.0f;                           // a new hit starts the curve again
+                const float into = keyPhase - shift;
+                const bool  inCurve = into >= 0.0f && into < 1.0f;
+                phaseNow = inCurve ? into : 1.0f;
+                target   = inCurve ? curveAt (into) : curveEnd();
 
-            // 3) What holds the duck down, then the envelope.
-            advanceEnvelope();
+                // On through the curve; while the key stays loud, wait at its lowest point.
+                const float next = juce::jmin (kKeyIdle, keyPhase + (float) divisionsPerSample);
+                const float wait = hold + shift;
+                keyPhase = keyOpen && keyPhase <= wait ? juce::jmin (next, wait) : next;
+            }
+            beat += divisionsPerSample * rateQuarters;
 
-            // 4) Apply it. At rest the samples are left exactly as they came in.
-            const float gain = currentGain();
+            if (manual)
+                target = 0.0f;
+
+            // 3) Smooth, then the gain. Depth glides to a new setting rather than stepping.
+            curveNow += smoothCoeff * (target - curveNow);
+            if (std::abs (curveNow - target) < 1.0e-6f)
+                curveNow = target;
+            depthNow += juce::jlimit (-depthStep, depthStep, depthDb - depthNow);
+
+            // 4) Apply it. At unity the samples are left exactly as they came in.
+            const float gain = gainFor (-(1.0f - curveNow) * depthNow);
             if (gain < 1.0f)
                 for (int ch = 0; ch < numCh; ++ch)
                     buffer.setSample (ch, s, buffer.getSample (ch, s) * gain);
@@ -217,30 +273,27 @@ public:
     }
 
 private:
-    /** Recomputes the envelope's per-sample steps after a time changes. */
-    void updateSteps() noexcept
+    static constexpr size_t kTableSize = 257;   // the curve sampled at 256 steps
+    static constexpr float  kKeyIdle   = 2.0f;  // KEY's playhead parked past the curve, Shift and all
+
+    /** The curve at `x`, 0 to 1, from the table. */
+    float curveAt (float x) const noexcept
     {
-        attackStep   = (float) (1000.0 / (attackMs  * sr));
-        releaseStep  = (float) (1000.0 / (releaseMs * sr));
-        holdSamples  = (long long) std::llround (holdMs   * 0.001 * sr);
-        pulseSamples = juce::jmax (1LL, (long long) std::llround (attackMs * 0.001 * sr));
+        const float pos = juce::jlimit (0.0f, 1.0f, x) * (float) (kTableSize - 1);
+        const auto  i   = juce::jmin ((size_t) pos, kTableSize - 2);
+        const float f   = pos - (float) i;
+        const float a   = table[i].load (std::memory_order_relaxed);
+        const float b   = table[i + 1].load (std::memory_order_relaxed);
+        return a + f * (b - a);
     }
 
-    /** At the start of a block: follow the host's position while it plays. */
-    void startBlockClock() noexcept
+    float curveEnd() const noexcept { return table[kTableSize - 1].load (std::memory_order_relaxed); }
+
+    static float wrap01 (float x) noexcept { return x - std::floor (x); }
+
+    void updateSmoothing() noexcept
     {
-        if (hostPlaying)
-        {
-            // A transport that has just started on a division's line fires
-            // that division's pulse rather than skipping it. (A host that
-            // rounds its position a hair either side of a line can fire a
-            // second pulse a sample or two after the first; it merges into
-            // the duck already under way.)
-            if (! wasPlaying)
-                lastSlot = slotOf (hostPpq) - (isOnLine (hostPpq) ? 1 : 0);
-            beat = hostPpq;
-        }
-        wasPlaying = hostPlaying;
+        smoothCoeff = smoothMs <= 0.0f ? 1.0f : (float) (1.0 - std::exp (-1.0 / (smoothMs * 0.001 * sr)));
     }
 
     void detectKey (float peak) noexcept
@@ -255,88 +308,35 @@ private:
         keyDbNow = db;
     }
 
-    void advanceBeat (double beatsPerSample) noexcept
+    /** The linear gain for a change of `db` (0 or below). The exp() is paid
+        only when the gain has moved, so a steady duck costs nothing. */
+    float gainFor (float db) noexcept
     {
-        if (const long long slot = slotOf (beat); slot != lastSlot)
-        {
-            if (lastSlot != std::numeric_limits<long long>::min())
-                pulseLeft = pulseSamples;
-            lastSlot = slot;
-        }
-        beat += beatsPerSample;
-    }
-
-    void advanceEnvelope() noexcept
-    {
-        bool held = manual;
-        if (source == Source::Key)
-            held = held || keyOpen;
-        else
-            held = held || pulseLeft > 0;
-
-        if (pulseLeft > 0)
-            --pulseLeft;
-
-        if (held)
-            holdLeft = holdSamples;
-        else if (holdLeft > 0)
-        {
-            --holdLeft;
-            held = true;   // still holding, after the trigger has gone
-        }
-
-        if (held)
-            duck = juce::jmin (1.0f, duck + attackStep);
-        else
-            duck = juce::jmax (0.0f, duck - releaseStep);
-
-        // Depth glides to a new setting rather than stepping the gain.
-        depthNow += juce::jlimit (-depthStep, depthStep, depthDb - depthNow);
-    }
-
-    /** The gain for the envelope as it is now. The exp() is paid only when
-        the envelope or the depth has moved, so a steady duck costs nothing. */
-    float currentGain() noexcept
-    {
-        if (duck <= 0.0f)
+        if (db >= 0.0f)
             return 1.0f;
-
-        if (! juce::exactlyEqual (duck, cachedDuck) || ! juce::exactlyEqual (depthNow, cachedDepth))
+        if (! juce::exactlyEqual (db, cachedDb))
         {
-            cachedDuck  = duck;
-            cachedDepth = depthNow;
-            cachedGain  = std::exp (-duck * depthNow * kDbToNeper);
+            cachedDb   = db;
+            cachedGain = std::exp (db * kDbToNeper);
         }
         return cachedGain;
     }
 
-    long long slotOf (double quarters) const noexcept
-    {
-        return (long long) std::floor (quarters / rateQuarters);
-    }
-
-    bool isOnLine (double quarters) const noexcept
-    {
-        const double into = quarters - (double) slotOf (quarters) * rateQuarters;
-        return into * 60.0 * sr / tempo < 1.0;   // less than a sample past it
-    }
-
     void publish() noexcept
     {
-        duckPublished.store (duck, std::memory_order_relaxed);
-        gainPublished.store (-duck * depthNow, std::memory_order_relaxed);
+        duckPublished.store (1.0f - curveNow, std::memory_order_relaxed);
+        curvePublished.store (curveNow, std::memory_order_relaxed);
+        phasePublished.store (phaseNow, std::memory_order_relaxed);
+        gainPublished.store (-(1.0f - curveNow) * depthNow, std::memory_order_relaxed);
         keyPublished.store (keyDbNow, std::memory_order_relaxed);
         inputPublished.store (inputDbNow, std::memory_order_relaxed);
         keyOpenPublished.store (keyOpen, std::memory_order_relaxed);
-        const double into = beat / rateQuarters - std::floor (beat / rateQuarters);
-        pulsePublished.store ((float) into, std::memory_order_relaxed);
     }
 
     static constexpr int    kMaxKeyChannels    = 8;        // the most sidechain channels read
     static constexpr double kDetectorReleaseMs = 30.0;     // how fast the key's level falls once it stops
     static constexpr float  kHysteresisDb      = 3.0f;     // how far under the threshold the key must fall to let go
     static constexpr float  kFloorGain         = 0.001f;   // -60 dBFS: quieter than this is no key at all
-    static constexpr float  kMinRampMs         = 0.1f;     // the shortest attack or release
     static constexpr double kDepthSmoothMs     = 50.0;     // a change of Depth glides...
     static constexpr double kDepthSmoothDb     = 60.0;     // ...at this many dB per kDepthSmoothMs
     static constexpr float  kDbToNeper         = 0.1151292546f;   // ln(10) / 20: dB to exp()'s argument
@@ -345,50 +345,49 @@ private:
     int    channels = 2;
 
     // Settings
-    Source source       = Source::Key;
+    Source source       = Source::Sync;
     bool   manual       = false;
     float  thresholdDb  = -30.0f;
     float  depthDb      = 12.0f;
-    float  attackMs     = 5.0f;
-    float  holdMs       = 50.0f;
-    float  releaseMs    = 250.0f;
+    float  smoothMs     = 2.0f;
+    float  shift        = 0.0f;
     double rateQuarters = 1.0;
     double tempo        = 120.0;
     bool   hostPlaying  = false;
     double hostPpq      = 0.0;
 
-    // Derived steps
-    float     attackStep    = 0.0f;
-    float     releaseStep   = 0.0f;
-    float     depthStep     = 0.0f;
-    float     detectorDecay = 0.0f;
-    long long holdSamples   = 0;
-    long long pulseSamples  = 1;
+    // The curve, sampled, and where KEY waits while the key is loud. Written
+    // on the message thread, read on the audio thread.
+    std::array<std::atomic<float>, kTableSize> table {};
+    std::atomic<float> holdAt { 0.0f };
+
+    // Derived
+    float smoothCoeff   = 1.0f;
+    float depthStep     = 0.0f;
+    float detectorDecay = 0.0f;
 
     // State
-    float     duck       = 0.0f;
-    float     detector   = 0.0f;
-    float     keyDbNow   = kFloorDb;
-    float     inputDbNow = kFloorDb;
-    bool      keyOpen    = false;
-    long long holdLeft   = 0;
-    long long pulseLeft  = 0;
-    float     depthNow   = 12.0f;
-    double    beat       = 0.0;
-    long long lastSlot   = std::numeric_limits<long long>::min();
-    bool      wasPlaying = false;
+    float  detector   = 0.0f;
+    float  keyDbNow   = kFloorDb;
+    float  inputDbNow = kFloorDb;
+    bool   keyOpen    = false;
+    float  keyPhase   = kKeyIdle;
+    float  depthNow   = 12.0f;
+    double beat       = 0.0;
+    float  curveNow   = 1.0f;
+    float  phaseNow   = 1.0f;
 
-    // The last gain computed, and what it was computed for.
-    float cachedDuck  = 0.0f;
-    float cachedDepth = 12.0f;
-    float cachedGain  = 1.0f;
+    // The last gain computed, and the change it was computed for.
+    float cachedDb   = 0.0f;
+    float cachedGain = 1.0f;
 
     // UI-facing snapshots, published once per block. Atomic so the editor's
     // message-thread timer can read them while the audio thread writes.
     std::atomic<float> duckPublished    { 0.0f };
+    std::atomic<float> curvePublished   { 1.0f };
+    std::atomic<float> phasePublished   { 1.0f };
     std::atomic<float> gainPublished    { 0.0f };
     std::atomic<float> keyPublished     { kFloorDb };
     std::atomic<float> inputPublished   { kFloorDb };
     std::atomic<bool>  keyOpenPublished { false };
-    std::atomic<float> pulsePublished   { 0.0f };
 };

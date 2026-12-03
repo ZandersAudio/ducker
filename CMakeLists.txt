@@ -157,6 +157,7 @@ if(DUCKER_BUILD_TESTS)
     target_link_libraries(DuckerTests
         PRIVATE
             juce::juce_audio_basics
+            juce::juce_data_structures
             $<$<NOT:$<BOOL:${DUCKER_ENABLE_COVERAGE}>>:juce::juce_recommended_config_flags>
             juce::juce_recommended_warning_flags)
 

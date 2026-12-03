@@ -210,29 +210,23 @@ td.range { font: 500 13px/1.5 var(--font-mono); color: var(--ink-muted); white-s
 .legend { font: 700 11px/14px var(--font-legend); letter-spacing: 0.16em; text-transform: uppercase; color: var(--ink); text-shadow: var(--shadow-engrave); }
 .readout { font: 500 11px/14px var(--font-mono); color: var(--ink-muted); font-variant-numeric: tabular-nums; }
 
-/* The Press: a ram that comes down on a bed of LED columns (the sound's level,
-   newest on the right) as far as the sound is ducked, crushing them red. */
+/* The curve window: the duck's shape over one beat, with the playhead and a
+   bead riding the curve where the gain is now. Its points can be dragged. */
 .meter {
-  position: relative; height: 128px; border-radius: 4px; overflow: hidden;
+  position: relative; height: 150px; border-radius: 4px; overflow: hidden;
   background: var(--meter-window); box-shadow: var(--shadow-meter);
 }
-.meter .bed { position: absolute; left: 26px; right: 26px; bottom: 6px; height: 76px; display: flex; align-items: flex-end; gap: 3px; }
-.meter .bed i { flex: 1 1 0; display: block; }
-.meter .rail { position: absolute; top: -4px; bottom: -4px; width: 5px; border-radius: 3px; background: rgba(0,0,0,0.45); box-shadow: inset 0 1px 2px rgba(0,0,0,0.8); }
-.meter .rod {
-  position: absolute; left: 50%; top: 0; width: 16px; margin-left: -8px;
-  background: linear-gradient(90deg, #7d8187, #f1f2f4 38%, #a9adb3 72%, #7d8187);
-}
-.meter .ram {
-  position: absolute; left: 16px; right: 16px; top: 4px; height: 24px; box-sizing: border-box; border-radius: 3px;
-  border: 1px solid var(--key-edge);
-  background: repeating-linear-gradient(-45deg, rgba(0,0,0,0.5) 0 6px, transparent 6px 12px), linear-gradient(180deg, var(--key-top), var(--key-bottom));
-  box-shadow: 0 8px 12px rgba(0,0,0,0.6), inset 0 1px 0 rgba(255,255,255,0.18);
-}
-.meter .ram::after {
-  content: ""; position: absolute; left: -1px; right: -1px; bottom: -1px; height: 5px; border-radius: 0 0 3px 3px;
-  background: linear-gradient(180deg, #f1f2f4, #a9adb3 70%, #7d8187);
-}
+.meter svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+.meter .grid { stroke: rgba(255,255,255,0.06); stroke-width: 1; }
+.meter .veil { fill: rgba(0,0,0,0.32); }
+.meter .glow { fill: none; stroke: rgba(255,176,32,0.25); stroke-width: 6; stroke-linejoin: round; stroke-linecap: round; }
+.meter .edge { fill: none; stroke: var(--led-amber); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.meter .head { stroke: rgba(255,255,255,0.22); stroke-width: 1; }
+.meter .bead { fill: #fff; }
+.meter .pt { fill: var(--meter-window); stroke: var(--led-amber); stroke-width: 2; cursor: grab; }
+.meter .pt:hover, .meter .pt.drag { fill: var(--led-amber); }
+.shapes { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; }
+.shapes button.press { padding: 0; font-size: 10px; letter-spacing: 0.06em; }
 
 /* The key meter, on the Threshold fader's scale. */
 .keymeter {
@@ -397,11 +391,12 @@ footer { margin-top: 36px; display: flex; flex-wrap: wrap; justify-content: spac
           <p class="wordmark"><span class="z">ZANDERS</span> <span class="p">Ducker</span></p>
           <div class="badge"><span class="win">User manual</span></div>
           <h1 id="title">Make room, then give it back.</h1>
-          <p class="lead">Ducker turns your sound down whenever something else needs the space: a voice over a music bed, a kick through a bassline. It listens to a sidechain <span class="lg">Key</span>, or ducks in time with your track's tempo on its own with <span class="lg">Sync</span>, and brings the sound back up when it's done.</p>
+          <p class="lead">Ducker turns your sound down in a shape you draw, then brings it back up. Play the curve on every beat of your track with <span class="lg">Sync</span>, the sidechain pump without a sidechain, or start it on every hit of a <span class="lg">Key</span>: a kick through a bassline, a voice over a music bed.</p>
         </div>
         <div class="console" aria-label="Ducker demo">
-          <div class="console-row"><span class="legend">The Press</span><span class="readout" id="ro-gain">0.0 dB</span></div>
-          <div class="meter" id="meter" aria-hidden="true"><span class="rail" style="left:7px"></span><span class="rail" style="right:7px"></span><div class="bed" id="bed"></div><span class="rod" id="rod"></span><span class="ram" id="ram"></span></div>
+          <div class="console-row"><span class="legend">The curve</span><span class="readout" id="ro-gain">0.0 dB</span></div>
+          <div class="meter" id="meter" aria-label="The duck curve over one beat. Drag its points."><svg id="curve" viewBox="0 0 400 150"></svg></div>
+          <div class="shapes" role="group" aria-label="Shape" id="shapes"></div>
           <div class="strip">
             <div class="cell"><span class="led green" id="led-key"></span><span class="legend">KEY</span></div>
             <div class="cell"><span class="led red" id="led-dck"></span><span class="legend">DCK</span><span class="readout" id="ro-dck">0.0 dB</span></div>
@@ -416,21 +411,20 @@ footer { margin-top: 36px; display: flex; flex-wrap: wrap; justify-content: spac
             </span>
           </div>
           <div class="fader-row"><label class="legend" for="depth">Depth</label><input type="range" id="depth" min="0" max="48" step="0.5" value="18"><span class="readout" id="depth-val">18.0 dB</span></div>
-          <div class="fader-row"><label class="legend" for="release">Release</label><input type="range" id="release" min="20" max="1000" step="10" value="320"><span class="readout" id="release-val">320 ms</span></div>
-          <p class="hint">Sync ducks on every beat at 120 BPM. Switch to KEY and the demo plays a kick on each beat as the key instead, or hold DUCK to duck by hand.</p>
+          <p class="hint">Drag the curve's points, or pick a shape. Sync plays it on every beat at 120 BPM; KEY plays a kick on each beat as the key instead, and DUCK ducks by hand.</p>
         </div>
       </section>
 
       <!-- At a glance -->
       <section class="unit" aria-labelledby="glance">
         <i class="s tl"></i><i class="s tr"></i><i class="s bl"></i><i class="s br"></i>
-        <div class="unit-head"><span class="unit-num">00</span><h2 id="glance">One envelope, three lights</h2></div>
+        <div class="unit-head"><span class="unit-num">00</span><h2 id="glance">One curve, three lights</h2></div>
         <div class="groove"></div>
-        <p>Ducker has one job: when it's triggered, it turns your sound down by <span class="lg">Depth</span>, over <span class="lg">Attack</span>, keeps it down for <span class="lg">Hold</span> once the trigger has gone, and brings it back up over <span class="lg">Release</span>. When nothing triggers it, your sound passes through untouched, with no added latency. The three lights tell you what's going on.</p>
+        <p>Ducker has one job: it plays the curve in its window, which is how loud your sound is over one beat division, from untouched at the top to all of <span class="lg">Depth</span> down at the bottom. <span class="lg">Sync</span> plays it on every division; <span class="lg">Key</span> starts it on every hit. When it's resting at the top, your sound passes through untouched, with no added latency. The three lights tell you what's going on.</p>
         <div class="three">
           <div><span class="legend"><span class="led green"></span>KEY</span><p>The sidechain key is over the threshold. Brighter the further over it is.</p></div>
           <div><span class="legend"><span class="led red"></span>DCK</span><p>The sound is being ducked. Brighter the deeper it goes.</p></div>
-          <div><span class="legend"><span class="led blue"></span>BPM</span><p>The beat, in Sync: it flashes on each duck. Its readout is the host's tempo.</p></div>
+          <div><span class="legend"><span class="led blue"></span>BPM</span><p>The beat, in Sync: it blinks at the start of each division. Its readout is the host's tempo.</p></div>
         </div>
       </section>
 
@@ -470,10 +464,10 @@ footer { margin-top: 36px; display: flex; flex-wrap: wrap; justify-content: spac
         <p>The quickest way to hear it needs no routing at all:</p>
         <ol class="steps">
           <li>Put Ducker on a pad, a bass or a music bed.</li>
-          <li>Play your track. Ducker starts in <span class="key">Sync</span>, so the sound dips on every beat and swells back up: the classic sidechain pump. It does so even with the transport stopped, at your project's tempo.</li>
-          <li>Slide <span class="lg">Depth</span> for how far it dips and turn <span class="lg">Release</span> for how long it takes to come back. Try <span class="lg">Rate</span> at 1/8 for a faster pulse.</li>
+          <li>Play your track. Ducker starts in <span class="key">Sync</span> with the <span class="key">Pump</span> shape, so the sound dips on every beat and swells back up: the classic sidechain pump. It does so even with the transport stopped, at your project's tempo.</li>
+          <li>Turn <span class="lg">Depth</span> for how far it dips, then try the other <span class="lg">Shape</span> keys, or drag the curve's points until it moves the way you want. Try <span class="lg">Rate</span> at 1/8 for a faster pulse.</li>
         </ol>
-        <p>To duck under a real signal, such as a kick or a voice, switch to <span class="key">Key</span>, send that signal to Ducker's sidechain (see <a href="#routing">Routing the key</a>) and set <span class="lg">Threshold</span> so the KEY light comes on with it.</p>
+        <p>To duck under a real signal, such as a kick or a voice, switch to <span class="key">Key</span>, send that signal to Ducker's sidechain (see <a href="#routing">Routing the key</a>) and set <span class="lg">Threshold</span> so the KEY light comes on with each hit.</p>
       </section>
 
       <!-- 03 Controls -->
@@ -485,19 +479,20 @@ footer { margin-top: 36px; display: flex; flex-wrap: wrap; justify-content: spac
           <table class="spec">
             <thead><tr><th scope="col">Control</th><th scope="col">Range (default)</th><th scope="col">What it does</th></tr></thead>
             <tbody>
-              <tr><td class="name">Duck key</td><td class="range">on / off (off)</td><td>The long key at the end of the Source row. Press it and the sound ducks, whatever the source, for as long as it stays in; its lamp is lit and its legend reads <span class="win">Ducking</span>. Like a radio desk's talkover.</td></tr>
-              <tr><td class="name">Source</td><td class="range">Key / Sync (Sync)</td><td>What triggers the duck: the sidechain key, or the host's beat. See <a href="#sources">Key or sync</a>.</td></tr>
-              <tr><td class="name">Threshold</td><td class="range">-60 – 0 dB (-30 dB)</td><td>How loud the key has to be to duck the sound. Key only.</td></tr>
-              <tr><td class="name">Rate</td><td class="range">1/1 – 1/16 (1/4)</td><td>How often the beat ducks the sound: every whole note, half, quarter, eighth or sixteenth. Sync only.</td></tr>
-              <tr><td class="name">Depth</td><td class="range">0 – 60 dB (12 dB)</td><td>How far the sound goes down.</td></tr>
-              <tr><td class="name">Attack</td><td class="range">0.1 – 500 ms (5 ms)</td><td>How fast it goes down. In Sync, the beat holds the duck for this long.</td></tr>
-              <tr><td class="name">Hold</td><td class="range">0 – 2 s (50 ms)</td><td>How long it stays down after the key or the beat has gone.</td></tr>
-              <tr><td class="name">Release</td><td class="range">5 ms – 5 s (250 ms)</td><td>How long it takes to come back up.</td></tr>
+              <tr><td class="name">The curve</td><td class="range">2 to 16 points (Pump)</td><td>The shape of the duck over one division: see <a href="#reading">The window</a>.</td></tr>
+              <tr><td class="name">Shape</td><td class="range">Pump · Snap · Gate · Ramp · Swell · Offbeat</td><td>Six curves to start from. A key loads its curve, and stays lit while that curve is drawn; once you move a point, none is lit.</td></tr>
+              <tr><td class="name">Rate</td><td class="range">1/1 – 1/16 (1/4)</td><td>How long the curve is: a whole note, half, quarter, eighth or sixteenth. In Sync it plays once per division; in Key each hit plays it once over that length.</td></tr>
+              <tr><td class="name">Source</td><td class="range">Key / Sync (Sync)</td><td>What starts the curve: the sidechain key, or the host's beat. See <a href="#sources">Key or sync</a>.</td></tr>
+              <tr><td class="name">Duck key</td><td class="range">on / off (off)</td><td>The long key beside Source. Press it and the sound goes all of Depth down, whatever the source, for as long as it stays in; its lamp is lit. Like a radio desk's talkover.</td></tr>
+              <tr><td class="name">Threshold</td><td class="range">-60 – 0 dB (-30 dB)</td><td>How loud the key has to get to start the curve. Key only.</td></tr>
+              <tr><td class="name">Depth</td><td class="range">0 – 60 dB (12 dB)</td><td>How far down the bottom of the window is.</td></tr>
+              <tr><td class="name">Smooth</td><td class="range">0 – 50 ms (2 ms)</td><td>Rounds off any step in the curve, so a hard edge such as Gate's, or the jump back to the start of the curve, doesn't click.</td></tr>
+              <tr><td class="name">Shift</td><td class="range">-50 – +50 % (0 %)</td><td>Moves the curve later (to the right) or earlier through the division, to push the duck off the beat or lead into it.</td></tr>
             </tbody>
           </table>
         </div>
-        <p>The gain moves in a straight line in decibels, so a duck sounds like a fader pulled down and pushed back up. Moving Depth while the sound is ducked glides to the new depth instead of jumping.</p>
-        <p>In your DAW's automation lists the parameters are called <strong>Duck</strong>, <strong>Source</strong>, <strong>Threshold</strong>, <strong>Depth</strong>, <strong>Attack</strong>, <strong>Hold</strong>, <strong>Release</strong> and <strong>Rate</strong>, and every one of them can be automated.</p>
+        <p>Moving Depth while the sound is ducked glides to the new depth instead of jumping. Double-click a knob or the Threshold fader to put it back to its default.</p>
+        <p>In your DAW's automation lists the parameters are called <strong>Duck</strong>, <strong>Source</strong>, <strong>Threshold</strong>, <strong>Depth</strong>, <strong>Rate</strong>, <strong>Smooth</strong> and <strong>Shift</strong>, and every one of them can be automated. The curve itself can't be automated: it is saved with your project and in presets.</p>
       </section>
 
       <!-- 04 Reading the panel -->
@@ -506,19 +501,19 @@ footer { margin-top: 36px; display: flex; flex-wrap: wrap; justify-content: spac
         <div class="unit-head"><span class="unit-num">04</span><h2 id="h-reading">Reading the panel</h2></div>
         <div class="groove"></div>
         <h3 style="margin-top:0">The window</h3>
-        <p>The big window under the lights moves as hard as Ducker is ducking: a gentle duck barely stirs it, a deep one hits the whole panel. It has two faces, chosen with the <span class="key">Press</span> and <span class="key">Quake</span> keys at the right of the lights. The face is saved with your project but not in presets, and a new Ducker opens on The Press. Whichever face you pick, the controls work the same.</p>
+        <p>The big window is one division of the beat, left to right, and how loud your sound is across it, top to bottom: the top is untouched, the bottom is all of Depth down. The scale on the left reads in dB, and the numbers under it mark the division's quarters. The amber line is the curve Ducker plays; the darker part above it is what it takes away.</p>
         <div class="modes">
           <div class="mode">
-            <span class="key">Press</span>
-            <p class="where">The default · a hydraulic ram</p>
-            <p>The LED columns along the bottom are your sound's level going in, before the duck, the newest on the right. The ram over them comes down as far as the sound is ducked: parked at the top when nothing's happening, all the way down on the columns at 48 dB. Wherever it lands on a column, the column is crushed and turns red.</p>
-            <p>A hard, sudden duck slams it down: the ram bounces, throws sparks and shakes the panel.</p>
+            <span class="key">Edit</span>
+            <p class="where">Its points are handles</p>
+            <p>Drag a point to move it. The first and last points stay on the start and end of the division and only move up and down; the others can't pass their neighbours.</p>
+            <p>Double-click the window to add a point (up to 16), and double-click a point to take it away. Or click a point and nudge it with the arrow keys (hold Shift for fine steps), or press Delete.</p>
           </div>
           <div class="mode">
-            <span class="key">Quake</span>
-            <p class="where">Possessed · an LED seismograph</p>
-            <p>The trace scribbles as wide as the duck is deep, the newest on the right, and the panel itself is possessed: it shakes, its screws spin loose, the letters of the name rattle, and the knobs and keys twitch.</p>
-            <p>Nothing is really loose. Every control still does what you set, and the panel settles as soon as the ducking eases.</p>
+            <span class="key">Watch</span>
+            <p class="where">The sound, written in as it plays</p>
+            <p>A playhead runs through the window and writes your sound in as it passes: what goes in faintly, what comes out in green, so the green follows the curve.</p>
+            <p>A white bead rides the curve where the gain is right now, and glows brighter the deeper it ducks. Nothing on the panel shakes.</p>
           </div>
         </div>
 
@@ -529,13 +524,13 @@ footer { margin-top: 36px; display: flex; flex-wrap: wrap; justify-content: spac
             <tbody>
               <tr><td class="name"><span class="led green"></span>KEY</td><td class="range">None: see the key meter</td><td>In Key, while the key is over the threshold.</td></tr>
               <tr><td class="name"><span class="led red"></span>DCK</td><td class="range">The gain now</td><td>Whenever the sound is turned down, from any source.</td></tr>
-              <tr><td class="name"><span class="led blue"></span>BPM</td><td class="range">The host's tempo</td><td>In Sync, a flash on each division of the beat.</td></tr>
+              <tr><td class="name"><span class="led blue"></span>BPM</td><td class="range">The host's tempo</td><td>In Sync, a blink at the start of each division.</td></tr>
             </tbody>
           </table>
         </div>
 
         <h3>The key meter</h3>
-        <p>The thin meter above the <span class="lg">Threshold</span> fader shows the key's level on the fader's own scale, from -60 dB at the left to 0 dB at the right. Wherever the lit segments pass the fader's cap, the key is over the threshold and the sound ducks. In Sync the meter and the fader sit back, as the key isn't used; in Key the Rate fader does.</p>
+        <p>The thin meter above the <span class="lg">Threshold</span> fader shows the key's level on the fader's own scale, from -60 dB at the left to 0 dB at the right. Wherever the lit segments pass the fader's cap, the key is over the threshold and starts the curve. In Sync the meter and the fader sit back, as the key isn't used.</p>
       </section>
 
       <!-- 05 Key or sync -->
@@ -543,22 +538,22 @@ footer { margin-top: 36px; display: flex; flex-wrap: wrap; justify-content: spac
         <i class="s tl"></i><i class="s tr"></i><i class="s bl"></i><i class="s br"></i>
         <div class="unit-head"><span class="unit-num">05</span><h2 id="h-sources">Key or sync</h2></div>
         <div class="groove"></div>
-        <p>The two keys beside <span class="lg">Source</span> choose what triggers the duck. The DUCK key works with either.</p>
+        <p>The two keys beside <span class="lg">Source</span> choose what starts the curve. The DUCK key works with either.</p>
         <div class="modes">
           <div class="mode">
             <span class="key">Key</span>
             <p class="where">Follows a sidechain</p>
-            <p>The sound ducks while the sidechain key is louder than the threshold, holds for Hold once it drops back, then releases. Use it to keep music under a voice, or a bass out of the kick's way.</p>
-            <p>The key has to fall 3 dB under the threshold to let go, so a key hovering at the threshold doesn't make the sound flutter.</p>
+            <p>Each time the sidechain key gets louder than the threshold, the curve starts again from its beginning. While the key stays loud, the curve waits at its lowest point, so a long note or a sentence keeps the sound down; once the key drops back, the curve plays out over the Rate length and rests at its end until the next hit.</p>
+            <p>The key has to fall 3 dB under the threshold to let go, so a key hovering at the threshold doesn't restart the curve over and over.</p>
           </div>
           <div class="mode">
             <span class="key">Sync</span>
             <p class="where">The default · no routing · follows the tempo</p>
-            <p>The sound ducks on every division of the beat set by Rate, and comes back over Release: the sidechain pump without a sidechain.</p>
-            <p>With your DAW playing, the ducks land on its beats. With it stopped, Ducker keeps time on its own at the DAW's tempo (120 BPM in the standalone app).</p>
+            <p>The curve plays on every division of the beat set by Rate: the sidechain pump without a sidechain.</p>
+            <p>With your DAW playing, it follows the DAW's position, so the curve lines up with the bar. With it stopped, Ducker keeps time on its own at the DAW's tempo (120 BPM in the standalone app).</p>
           </div>
         </div>
-        <div class="note"><span class="led blue"></span><p>For a pump that breathes with the track, set <span class="lg">Release</span> close to the length of the division: about 400 ms for quarter notes at 120 BPM. Shorter releases leave a gap of full volume before the next duck.</p></div>
+        <div class="note"><span class="led blue"></span><p>In Sync the curve wraps round: its last point leads straight into its first on the next beat. If the end and the start are far apart (Pump goes from the top straight to the bottom), that jump is the hit of the pump. Raise <span class="lg">Smooth</span> if it clicks.</p></div>
       </section>
 
       <!-- 06 Routing the key -->
@@ -595,25 +590,26 @@ footer { margin-top: 36px; display: flex; flex-wrap: wrap; justify-content: spac
           <li><strong>EXPORT</strong> writes a preset anywhere, to share it. <strong>IMPORT</strong> loads a preset file and keeps a copy in your presets folder.</li>
           <li><strong>FOLDER</strong> opens the presets folder.</li>
         </ul>
-        <p>A preset is the sound: Source, Threshold, Depth, Attack, Hold, Release and Rate. It leaves the DUCK key alone, so loading a preset never ducks or releases your sound. The preset in use is saved with your project.</p>
+        <p>A preset is the sound: the curve, Source, Threshold, Rate, Depth, Smooth and Shift. It leaves the DUCK key alone, so loading a preset never ducks or releases your sound. The preset in use is saved with your project, and so is the curve.</p>
         <p>Presets are <code>.ducker</code> files in <code>~/Library/Audio/Presets/Zanders/Ducker</code> on a Mac and <code>%APPDATA%\Zanders\Ducker\Presets</code> on Windows.</p>
 
         <h3>Factory presets</h3>
-        <p>Six presets are added the first time you open the panel or use the arrows. Delete any you don't want; they won't come back.</p>
+        <p>Seven presets are added the first time you open the panel or use the arrows. Delete any you don't want; they won't come back.</p>
         <div class="table-wrap">
           <table class="spec">
             <thead><tr><th scope="col">Preset</th><th scope="col">Settings</th><th scope="col">Sound</th></tr></thead>
             <tbody>
-              <tr><td class="name">Voice Over</td><td class="range">Key -36 dB · 9 dB · 20 ms · 400 ms · 900 ms</td><td>Music under a voice: a gentle dip that waits for the sentence to end before coming back.</td></tr>
-              <tr><td class="name">Kick Duck</td><td class="range">Key -20 dB · 18 dB · 1 ms · 10 ms · 140 ms</td><td>A bass keyed from the kick: out of the way on every hit, straight back after.</td></tr>
-              <tr><td class="name">Sync Pump</td><td class="range">Sync 1/4 · 30 dB · 2 ms · 0 ms · 320 ms</td><td>The pumping pad on every quarter note, with no sidechain.</td></tr>
-              <tr><td class="name">Eighth Chop</td><td class="range">Sync 1/8 · 48 dB · 1 ms · 60 ms · 30 ms</td><td>A hard eighth-note chop: the sound cut out and snapped back.</td></tr>
-              <tr><td class="name">Half-Time Swell</td><td class="range">Sync 1/2 · 18 dB · 10 ms · 0 ms · 900 ms</td><td>A slow swell back up over every half note.</td></tr>
-              <tr><td class="name">Gentle Duck</td><td class="range">Key -30 dB · 4 dB · 30 ms · 100 ms · 600 ms</td><td>Barely there: just enough room for the key to come through.</td></tr>
+              <tr><td class="name">Voice Over</td><td class="range">Swell · Key -36 dB · 1/2 · 9 dB · 12 ms</td><td>Music under a voice: down while the voice speaks, swelling back once the sentence ends.</td></tr>
+              <tr><td class="name">Kick Duck</td><td class="range">Snap · Key -20 dB · 1/4 · 18 dB · 1 ms</td><td>A bass keyed from the kick: out of the way on every hit, snapped straight back.</td></tr>
+              <tr><td class="name">Sync Pump</td><td class="range">Pump · Sync · 1/4 · 30 dB · 2 ms</td><td>The pumping pad on every quarter note, with no sidechain.</td></tr>
+              <tr><td class="name">Eighth Chop</td><td class="range">Gate · Sync · 1/8 · 48 dB · 1 ms</td><td>A hard eighth-note chop: the sound cut out and snapped back.</td></tr>
+              <tr><td class="name">Half-Time Swell</td><td class="range">Swell · Sync · 1/2 · 18 dB · 4 ms</td><td>A slow swell back up over every half note.</td></tr>
+              <tr><td class="name">Offbeat</td><td class="range">Offbeat · Sync · 1/4 · 24 dB · 2 ms</td><td>The beat pushed back: down between the quarter notes, up on them.</td></tr>
+              <tr><td class="name">Gentle Duck</td><td class="range">Pump · Key -30 dB · 1/4 · 4 dB · 6 ms</td><td>Barely there: just enough room for the key to come through.</td></tr>
             </tbody>
           </table>
         </div>
-        <p class="muted">Settings read Source (Threshold or Rate) · Depth · Attack · Hold · Release.</p>
+        <p class="muted">Settings read Shape · Source (and Threshold) · Rate · Depth · Smooth. Shift is 0 % in every one.</p>
       </section>
 
       <!-- 08 Appearance -->
@@ -621,7 +617,7 @@ footer { margin-top: 36px; display: flex; flex-wrap: wrap; justify-content: spac
         <i class="s tl"></i><i class="s tr"></i><i class="s bl"></i><i class="s br"></i>
         <div class="unit-head"><span class="unit-num">08</span><h2 id="h-look">Appearance</h2></div>
         <div class="groove"></div>
-        <p>The <span class="key">Press</span> and <span class="key">Quake</span> keys pick the face: see <a href="#reading">Reading the panel</a>. The theme switch at the right of the header sets the look: <span class="lg">Light</span> (brushed aluminium), <span class="lg">Dark</span> (black anodised) or <span class="lg">Auto</span>, which follows your computer's setting. The choice is shared by every Zanders plug-in.</p>
+        <p>The theme switch at the right of the header sets the look: <span class="lg">Light</span> (brushed aluminium), <span class="lg">Dark</span> (black anodised) or <span class="lg">Auto</span>, which follows your computer's setting. The choice is shared by every Zanders plug-in.</p>
         <p>The window can be resized: drag its corner and the whole panel scales up, to twice its size, keeping its shape.</p>
       </section>
 
@@ -632,8 +628,9 @@ footer { margin-top: 36px; display: flex; flex-wrap: wrap; justify-content: spac
         <div class="groove"></div>
         <h3 style="margin-top:0">Tips</h3>
         <ul>
-          <li>For a voice over music, a long Hold (300–500 ms) keeps the music down through the gaps between words, so it doesn't bob up and down.</li>
-          <li>For kick and bass, keep Attack at 1 ms or so and Release short, about the length of the kick's tail.</li>
+          <li>For a voice over music, use Key with a slow curve such as Swell: the music stays down while the voice speaks and comes back once it stops.</li>
+          <li>For kick and bass, use Key with Snap at 1/4 or 1/8, so the bass is back before the next kick. For a groove, try Offbeat in Sync with a little Shift.</li>
+          <li>Hard edges, such as Gate's, can click on a bass or a pad. One or two milliseconds of Smooth takes the click away without softening the chop.</li>
           <li>A Depth of 3–6 dB is often enough to make room without anyone hearing a duck. 20 dB and more is an effect.</li>
           <li>Ducker adds no latency, so it stays in time with the rest of your mix.</li>
         </ul>
@@ -645,10 +642,10 @@ footer { margin-top: 36px; display: flex; flex-wrap: wrap; justify-content: spac
               <tr><td><strong>Ducker doesn't appear in my DAW</strong></td><td>Restart the DAW or run its plug-in scan again. Check that the plug-in is in its folder under Installing.</td></tr>
               <tr><td><strong>Key does nothing</strong></td><td>Check that the key meter over Threshold moves when the key plays. If it stays dark, the sidechain isn't routed: see <a href="#routing">Routing the key</a>. If it moves but the light stays off, lower Threshold.</td></tr>
               <tr><td><strong>Sync doesn't duck on the beat</strong></td><td>Ducker follows your DAW's position while it plays. If the ducks drift, check that the project's tempo is what you expect: the BPM readout shows what Ducker is getting.</td></tr>
-              <tr><td><strong>The sound flutters on a sustained key</strong></td><td>Raise Hold, or lower Threshold so the key sits well over it.</td></tr>
-              <tr><td><strong>The panel shakes too much</strong></td><td>It shakes as hard as it ducks, so a deep Depth with a fast Attack hits it hardest. Choose <span class="key">Press</span> for the calmer face; there the panel only moves on hard hits.</td></tr>
+              <tr><td><strong>The sound flutters on a sustained key</strong></td><td>Lower Threshold so the key sits well over it: while it stays over, the curve waits at its lowest point instead of starting again.</td></tr>
+              <tr><td><strong>The duck clicks</strong></td><td>Raise Smooth a little, or soften the steepest part of the curve by moving its points apart.</td></tr>
               <tr><td><strong>Loading a preset released the DUCK key</strong></td><td>It doesn't: a preset never changes the DUCK key. Check for automation on the <strong>Duck</strong> parameter.</td></tr>
-              <tr><td><strong>I want the factory presets back</strong></td><td>Click FOLDER in the presets panel and delete the hidden <code>.factory-presets-1</code> file there. The six presets come back the next time you open the panel.</td></tr>
+              <tr><td><strong>I want the factory presets back</strong></td><td>Click FOLDER in the presets panel and delete the hidden <code>.factory-presets-1</code> file there. The seven presets come back the next time you open the panel.</td></tr>
             </tbody>
           </table>
         </div>
@@ -660,99 +657,174 @@ footer { margin-top: 36px; display: flex; flex-wrap: wrap; justify-content: spac
 
 <script>
 (function () {
-  // The Press: 16 columns of the sound's level, and the ram over them.
-  var COLS = 16, TALLEST = 76;
-  var meter = document.getElementById('meter'), bedEl = document.getElementById('bed');
-  var ramEl = document.getElementById('ram'), rodEl = document.getElementById('rod');
-  var cols = [];
-  for (var c = 0; c < COLS; c++) { var col = document.createElement('i'); bedEl.appendChild(col); cols.push(col); }
-  function zone(u) { return u < 0.5 ? 'low' : (u < 0.8 ? 'mid' : 'high'); }
+  // The curve: the same shapes and the same monotone cubic as the plug-in.
+  var SHAPES = [
+    ['Pump',    [[0, 0], [0.06, 0.02], [0.5, 0.9], [1, 1]]],
+    ['Snap',    [[0, 0], [0.1, 0.04], [0.22, 0.97], [1, 1]]],
+    ['Gate',    [[0, 0], [0.4, 0], [0.44, 1], [1, 1]]],
+    ['Ramp',    [[0, 0], [0.5, 0.5], [1, 1]]],
+    ['Swell',   [[0, 0], [0.55, 0.12], [1, 1]]],
+    ['Offbeat', [[0, 1], [0.38, 0.04], [0.62, 0.04], [1, 1]]]
+  ];
+  var pts = SHAPES[0][1].map(function (p) { return p.slice(); });
+
+  function curveAt(p, x) {
+    var n = p.length;
+    if (x <= p[0][0]) return p[0][1];
+    if (x >= p[n - 1][0]) return p[n - 1][1];
+    var k = 0;
+    while (k < n - 2 && x > p[k + 1][0]) k++;
+    function sl(i) { return (p[i + 1][1] - p[i][1]) / Math.max(1e-4, p[i + 1][0] - p[i][0]); }
+    function tan(i) {
+      if (i === 0) return sl(0);
+      if (i === n - 1) return sl(n - 2);
+      var a = sl(i - 1), b = sl(i);
+      return a * b <= 0 ? 0 : 2 / (1 / a + 1 / b);
+    }
+    var h = Math.max(1e-4, p[k + 1][0] - p[k][0]), s = (x - p[k][0]) / h, s2 = s * s, s3 = s2 * s;
+    var y = (2 * s3 - 3 * s2 + 1) * p[k][1] + (s3 - 2 * s2 + s) * tan(k) * h + (-2 * s3 + 3 * s2) * p[k + 1][1] + (s3 - s2) * tan(k + 1) * h;
+    return Math.max(0, Math.min(1, y));
+  }
+  function lowestX(p) { var lo = 0; for (var i = 1; i < p.length; i++) if (p[i][1] < p[lo][1] - 1e-4) lo = i; return p[lo][0]; }
+
+  // The window, in its viewBox: the plot inset a little so the end points can be grabbed.
+  // Its width follows the page, so the viewBox does too and the handles stay round.
+  var NS = 'http://www.w3.org/2000/svg', W = 400, H = 150, PX = 12, PY = 12, PW = W - 2 * PX, PH = H - 2 * PY;
+  var svg = document.getElementById('curve');
+  function el(name, cls) { var e = document.createElementNS(NS, name); if (cls) e.setAttribute('class', cls); svg.appendChild(e); return e; }
+  var gridLines = [];
+  for (var g = 1; g < 4; g++) gridLines.push([g, el('line', 'grid'), el('line', 'grid')]);
+  function layout() {
+    W = Math.max(200, svg.clientWidth || 400);
+    PW = W - 2 * PX;
+    svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+    gridLines.forEach(function (l) {
+      l[1].setAttribute('x1', PX + PW * l[0] / 4); l[1].setAttribute('x2', PX + PW * l[0] / 4); l[1].setAttribute('y1', PY); l[1].setAttribute('y2', PY + PH);
+      l[2].setAttribute('y1', PY + PH * l[0] / 4); l[2].setAttribute('y2', PY + PH * l[0] / 4); l[2].setAttribute('x1', PX); l[2].setAttribute('x2', PX + PW);
+    });
+  }
+  layout();
+  var veil = el('path', 'veil'), glow = el('path', 'glow'), edge = el('path', 'edge'), head = el('line', 'head'), bead = el('circle', 'bead');
+  bead.setAttribute('r', 4);
+  head.setAttribute('y1', PY); head.setAttribute('y2', PY + PH);
+  var handles = [];
+  function sx(x) { return PX + x * PW; }
+  function sy(y) { return PY + (1 - y) * PH; }
+
+  function drawCurve() {
+    var d = '';
+    for (var i = 0; i <= 120; i++) { var x = i / 120; d += (i ? ' L ' : 'M ') + sx(x).toFixed(1) + ' ' + sy(curveAt(pts, x)).toFixed(1); }
+    edge.setAttribute('d', d);
+    glow.setAttribute('d', d);
+    veil.setAttribute('d', 'M -10 -10 L -10 ' + sy(pts[0][1]).toFixed(1) + ' ' + d.slice(1) + ' L ' + (W + 10) + ' ' + sy(pts[pts.length - 1][1]).toFixed(1) + ' L ' + (W + 10) + ' -10 Z');
+    while (handles.length < pts.length) { var c = el('circle', 'pt'); c.setAttribute('r', 5); handles.push(c); }
+    while (handles.length > pts.length) svg.removeChild(handles.pop());
+    handles.forEach(function (c, i) { c.setAttribute('cx', sx(pts[i][0])); c.setAttribute('cy', sy(pts[i][1])); svg.appendChild(c); });
+    var lit = -1;
+    SHAPES.forEach(function (sh, i) {
+      if (sh[1].length === pts.length && sh[1].every(function (q, k) { return Math.abs(q[0] - pts[k][0]) < 1e-4 && Math.abs(q[1] - pts[k][1]) < 1e-4; })) lit = i;
+    });
+    shapeKeys.forEach(function (b, i) { b.setAttribute('aria-pressed', i === lit); });
+  }
+
+  // Dragging a point: the ends stay on the beat; the others can't pass their neighbours.
+  var dragging = -1;
+  function toCurve(e) {
+    var r = svg.getBoundingClientRect();
+    return [((e.clientX - r.left) / r.width * W - PX) / PW, 1 - ((e.clientY - r.top) / r.height * H - PY) / PH];
+  }
+  svg.addEventListener('pointerdown', function (e) {
+    var at = toCurve(e), best = -1, dist = 0.06;
+    pts.forEach(function (p, i) { var d = Math.hypot((p[0] - at[0]) * PW / PH, p[1] - at[1]); if (d < dist) { dist = d; best = i; } });
+    if (best < 0) return;
+    dragging = best;
+    handles[best].classList.add('drag');
+    svg.setPointerCapture(e.pointerId);
+  });
+  svg.addEventListener('pointermove', function (e) {
+    if (dragging < 0) return;
+    var at = toCurve(e), i = dragging, n = pts.length;
+    var y = Math.max(0, Math.min(1, at[1])), x = pts[i][0];
+    if (i > 0 && i < n - 1) x = Math.max(pts[i - 1][0] + 0.01, Math.min(pts[i + 1][0] - 0.01, at[0]));
+    pts[i] = [x, y];
+    drawCurve();
+  });
+  function drop() { if (dragging >= 0) handles[dragging].classList.remove('drag'); dragging = -1; }
+  svg.addEventListener('pointerup', drop);
+  svg.addEventListener('pointercancel', drop);
+
+  var shapesEl = document.getElementById('shapes'), shapeKeys = [];
+  SHAPES.forEach(function (sh) {
+    var b = document.createElement('button');
+    b.className = 'press small';
+    b.type = 'button';
+    b.textContent = sh[0];
+    b.addEventListener('click', function () { pts = sh[1].map(function (p) { return p.slice(); }); drawCurve(); });
+    shapesEl.appendChild(b);
+    shapeKeys.push(b);
+  });
 
   var duckKey = document.getElementById('duck'), duckText = document.getElementById('duck-text');
   var sourceKeys = document.querySelectorAll('[data-source]');
-  var depthInput = document.getElementById('depth'), releaseInput = document.getElementById('release');
+  var depthInput = document.getElementById('depth');
   var led = { key: document.getElementById('led-key'), dck: document.getElementById('led-dck'), bpm: document.getElementById('led-bpm') };
   var ro = { gain: document.getElementById('ro-gain'), dck: document.getElementById('ro-dck') };
 
-  // The same envelope as the plug-in: attack, hold, release, straight in dB.
-  var bpm = 120, attack = 0.002, hold = 0.0, threshold = -30;
-  var state = { sync: true, manual: false, duck: 0, holdLeft: 0, beat: 0, history: [], keyDb: -60, keyOpen: false, time: 0 };
-  for (var h = 0; h < COLS; h++) state.history.push(0.3);
-  // How hard it is pressing (48 dB is all the way), and the jolt each new duck gives the panel.
-  var motion = { intensity: 0, last: 0, energy: 0 };
+  // The same playhead as the plug-in, at 120 BPM on quarter notes.
+  var bpm = 120, threshold = -30;
+  var state = { sync: true, manual: false, beat: 0, keyPhase: 2, keyDb: -60, keyOpen: false, phase: 1, g: 1 };
 
   function ledLevel(on, x) { return on ? Math.min(1, 0.2 + 1.6 * Math.max(0, Math.min(1, x))) : 0; }
   function fmtDb(db) { return (Math.abs(db) < 0.05 ? '0.0' : db.toFixed(1)) + ' dB'; }
 
   function step(dt) {
-    var depth = +depthInput.value, release = +releaseInput.value / 1000;
-    var before = state.beat;
     state.beat += dt * bpm / 60;
-    var crossed = Math.floor(state.beat) !== Math.floor(before);
     var into = state.beat - Math.floor(state.beat);
-
-    // In Key, the demo's key is a kick on every beat: loud, decaying in ~120 ms.
-    state.keyDb = state.sync ? -60 : Math.max(-60, -4 - into * (60 / bpm) * 1000 / 120 * 20);
-    state.keyOpen = !state.sync && (state.keyOpen ? state.keyDb > threshold - 3 : state.keyDb > threshold);
-
-    var held = state.manual || (state.sync ? (crossed || into * 60 / bpm < attack) : state.keyOpen);
-    if (held) state.holdLeft = hold;
-    else if (state.holdLeft > 0) { state.holdLeft -= dt; held = true; }
-    state.duck = held ? Math.min(1, state.duck + dt / attack) : Math.max(0, state.duck - dt / release);
-    return { depth: depth, into: into };
+    var target;
+    if (state.sync) {
+      state.keyDb = -60;
+      state.keyOpen = false;
+      state.phase = into;
+      target = curveAt(pts, into);
+    } else {
+      // The demo's key: a kick on every beat, loud and gone in about 120 ms.
+      state.keyDb = Math.max(-60, -4 - into * (60 / bpm) * 1000 / 120 * 20);
+      var was = state.keyOpen;
+      state.keyOpen = state.keyOpen ? state.keyDb > threshold - 3 : state.keyDb > threshold;
+      if (state.keyOpen && !was) state.keyPhase = 0;
+      var inCurve = state.keyPhase < 1;
+      state.phase = inCurve ? state.keyPhase : 1;
+      target = curveAt(pts, state.phase);
+      var next = Math.min(2, state.keyPhase + dt * bpm / 60), wait = lowestX(pts);
+      state.keyPhase = state.keyOpen && state.keyPhase <= wait ? Math.min(next, wait) : next;
+    }
+    if (state.manual) target = 0;
+    state.g += (target - state.g) * (1 - Math.exp(-dt / 0.002));   // Smooth, 2 ms
+    return into;
   }
 
-  function draw(now) {
-    var depth = +depthInput.value;
-    var gain = -state.duck * depth;
-    var I = motion.intensity, E = motion.energy;
-    var room = meter.clientHeight - 6;
-    var top = 4 + I * (room - 2 - 24 - 4) - E * Math.random() * 8;
-    var bottom = top + 24, space = Math.max(3, room - bottom - 2);
-    for (var c = 0; c < COLS; c++) {
-      var h = state.history[c] * TALLEST, crushed = h > space;
-      var colour = crushed ? 'var(--led-red)' : 'var(--meter-' + zone(h / TALLEST) + ')';
-      cols[c].style.height = Math.min(h, space).toFixed(1) + 'px';
-      cols[c].style.background = 'repeating-linear-gradient(to top, ' + colour + ' 0 3px, transparent 3px 5px)';
-      cols[c].style.filter = crushed ? 'drop-shadow(0 0 3px var(--led-red))' : '';
-    }
-    ramEl.style.top = top.toFixed(1) + 'px';
-    rodEl.style.height = (top + 2).toFixed(1) + 'px';
-    var A = E + 0.22 * I, j = function () { return Math.random() * 2 - 1; };
-    meter.style.transform = A > 0.02 ? 'translate(' + (j() * A * 3).toFixed(2) + 'px,' + (j() * A * 3).toFixed(2) + 'px) rotate(' + (j() * A * 0.6).toFixed(2) + 'deg)' : '';
-    var flash = state.sync ? Math.max(0, 1 - now.into * 3) : 0;
+  function draw(into) {
+    var depth = +depthInput.value, gain = -(1 - state.g) * depth;
+    var I = Math.min(1, Math.pow(-gain / 48, 1.25));
+    head.setAttribute('x1', sx(state.phase)); head.setAttribute('x2', sx(state.phase));
+    bead.setAttribute('cx', sx(state.phase)); bead.setAttribute('cy', sy(state.g));
+    bead.style.filter = 'drop-shadow(0 0 ' + (2 + 7 * I).toFixed(1) + 'px var(--led-amber))';
+    var flash = state.sync ? Math.max(0, 1 - into * 3) : 0;
     led.key.style.setProperty('--b', ledLevel(state.keyOpen, (state.keyDb - threshold) / 24).toFixed(3));
-    led.dck.style.setProperty('--b', ledLevel(state.duck > 0.001, state.duck).toFixed(3));
+    led.dck.style.setProperty('--b', ledLevel(state.g < 0.999, 1 - state.g).toFixed(3));
     led.bpm.style.setProperty('--b', (ledLevel(state.sync, flash) * flash).toFixed(3));
     ro.gain.textContent = fmtDb(gain);
     ro.dck.textContent = fmtDb(gain);
     document.getElementById('depth-val').textContent = depth.toFixed(1) + ' dB';
-    document.getElementById('release-val').textContent = releaseInput.value + ' ms';
   }
 
-  var last = null, sinceColumn = 0, now = { into: 0 };
+  var last = null, into = 0;
   function tick(t) {
     var dt = last === null ? 0 : Math.min(0.1, (t - last) / 1000);
     last = t;
-    // Small steps, so a 2 ms attack is followed faithfully.
     for (var left = dt; left > 0; left -= 0.001)
-      now = step(Math.min(0.001, left));
-
-    // The sound going in: a pad that swells and falls, before the duck.
-    state.time += dt;
-    sinceColumn += dt;
-    if (sinceColumn >= 0.05) {
-      sinceColumn = 0;
-      var t = state.time, n = state.history.length;
-      state.history.shift();
-      state.history.push(0.35 + 0.6 * Math.abs(Math.sin(t * 2.3 + n) * Math.sin(t * 0.7)));
-    }
-
-    var gainDb = state.duck * +depthInput.value;
-    motion.intensity = Math.min(1, Math.pow(gainDb / 48, 1.25));
-    motion.energy = Math.min(1.5, motion.energy * 0.88 + Math.max(0, motion.intensity - motion.last) * 1.8);
-    motion.last = motion.intensity;
-    draw(now);
+      into = step(Math.min(0.001, left));
+    draw(into);
     requestAnimationFrame(tick);
   }
 
@@ -767,8 +839,11 @@ footer { margin-top: 36px; display: flex; flex-wrap: wrap; justify-content: spac
       sourceKeys.forEach(function (m) { m.setAttribute('aria-pressed', m === k); });
     });
   });
+  depthInput.addEventListener('input', function () { draw(into); });
 
-  draw(now);
+  drawCurve();
+  draw(into);
+  window.addEventListener('resize', function () { layout(); drawCurve(); draw(into); });
   var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (!reduceMotion) requestAnimationFrame(tick);
 

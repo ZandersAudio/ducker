@@ -7,45 +7,17 @@ namespace
     namespace Draw  = Zanders::Draw;
     namespace Fonts = Zanders::Fonts;
 
-    /** Pro Tools won't make a plug-in window narrower than its own header (about
-        453 pt), so a narrower editor sits between grey bands. As an AAX the
-        editor therefore opens, and stays, at least this wide; everywhere else
-        the design size is the least it goes. */
-    constexpr float proToolsLeastWidth = 456.0f;
+    /** Gain reduction at which the bead glows all the way. */
+    constexpr float fullGlowDb = 48.0f;
 
-    /** The rack behind the plate, seen only when the plate shakes. */
-    const juce::Colour rackColour { 0xff050506 };
+    /** The quietest level the window draws: anything under it is an empty column. */
+    constexpr float waveFloorDb = -48.0f;
 
-    /** Gain reduction at which the faces move all the way. */
-    constexpr float fullHitDb = 48.0f;
-
-    /** Timer ticks per column of The Press's bed: at 60 Hz, 16 columns show the last 0.8 s. */
-    constexpr int ticksPerBedColumn = 3;
-
-    // The window, in its own 1x units (308 wide).
-    constexpr float windowH = 256.0f;
-
-    // The Press, in window units: the ram's travel and the bed under it.
-    constexpr float ramTopAtRest = 12.0f;
-    constexpr float ramH         = 50.0f;
-    constexpr float ramX         = 24.0f;
-    constexpr float ramW         = 260.0f;
-    constexpr float bedBase      = windowH - 8.0f;
-    constexpr float bedTallest   = 140.0f;
-    constexpr float ramTravel    = bedBase - 2.0f - ramH - ramTopAtRest;   // all the way down: the bed flattened
-
-    float leastScale (juce::AudioProcessor::WrapperType wrapper, float designWidth)
-    {
-        return wrapper == juce::AudioProcessor::wrapperType_AAX ? proToolsLeastWidth / designWidth : 1.0f;
-    }
-
-    /** Time value -> "N.N ms" (under 10 ms), "NNN ms", or "N.NN s" (from 1000 ms). */
-    juce::String formatMs (double ms)
-    {
-        if (ms >= 1000.0) return juce::String (ms / 1000.0, 2) + " s";
-        if (ms < 10.0)    return juce::String (ms, 1) + " ms";
-        return juce::String (juce::roundToInt (ms)) + " ms";
-    }
+    // The window's plot, in its own 1x units: a dB gutter on the left, beat numbers under it.
+    constexpr float plotLeft  = 46.0f;
+    constexpr float plotTop   = 14.0f;
+    constexpr float plotRight = 14.0f;   // CurveView::designWidth - plotLeft - plot width
+    constexpr float plotBelow = 26.0f;
 
     /** Level -> "-12.0 dB". */
     juce::String formatDb (float db)
@@ -54,37 +26,19 @@ namespace
         return juce::String (db, 1) + " dB";
     }
 
+    /** A number as the scale writes it: "12", or "30.5". */
+    juce::String scaleNumber (float v)
+    {
+        const float tenths = std::round (v * 10.0f) / 10.0f;
+        return juce::exactlyEqual (tenths, std::round (tenths)) ? juce::String (juce::roundToInt (tenths))
+                                                                : juce::String (tenths, 1);
+    }
+
     /** A signal LED's brightness for how strongly its signal is working
         (Zanders LEDStrip): 0 when off, else 0.2 + 1.6 x intensity, capped at 1. */
     float ledLevel (bool on, float intensity)
     {
         return on ? juce::jmin (1.0f, 0.2f + 1.6f * juce::jlimit (0.0f, 1.0f, intensity)) : 0.0f;
-    }
-
-    /** What a key shows: its legend, and the lamp in front of it. */
-    struct KeyFace
-    {
-        juce::String       text;
-        juce::Font         font;
-        juce::Point<float> lampSize;
-        bool               lampOn  = false;
-        bool               enabled = true;
-    };
-
-    /** A key's legend with its lamp in front, centred on the key. */
-    void drawKeyFace (juce::Graphics& g, juce::Rectangle<float> key, const KeyFace& face, const Zanders::Theme& t, float s)
-    {
-        const float gap  = 6.0f * s;
-        const float tw   = Fonts::width (face.font, face.text);
-        const float left = key.getCentreX() - (face.lampSize.x + gap + tw) * 0.5f;
-        const float cy   = key.getCentreY();
-
-        Draw::keyLamp (g, { left, cy - face.lampSize.y * 0.5f, face.lampSize.x, face.lampSize.y }, face.lampOn, t, s);
-
-        g.setFont (face.font);
-        g.setColour (face.enabled ? t.keyLegend : t.keyLegend.withMultipliedAlpha (0.45f));
-        g.drawText (face.text, juce::Rectangle (left + face.lampSize.x + gap, key.getY(), tw + 2.0f * s, key.getHeight()),
-                    juce::Justification::centredLeft, false);
     }
 
     /** A meter segment's colour by its position: green, then amber, then red; dim when unlit. */
@@ -103,28 +57,51 @@ namespace
         return fader.reduced (indent, 0.0f);
     }
 
-    /** A spot of LED light with its glow: The Press's sparks, Possessed's pen. */
-    void glowDot (juce::Graphics& g, juce::Point<float> centre, float diameter, juce::Colour colour, float alpha)
+    /** A level in dBFS as a column's height in the window, 0..1. */
+    float waveLevel (float db)
     {
-        g.setColour (colour.withAlpha (0.3f * alpha));
-        g.fillEllipse (juce::Rectangle (diameter * 2.6f, diameter * 2.6f).withCentre (centre));
-        g.setColour (colour.withAlpha (alpha));
-        g.fillEllipse (juce::Rectangle (diameter, diameter).withCentre (centre));
+        return db <= waveFloorDb ? 0.0f : juce::jmap (juce::jmin (0.0f, db), waveFloorDb, 0.0f, 0.0f, 1.0f);
     }
 }
 
 // ===========================================================================
-// Keys
+// Knobs and keys
 // ===========================================================================
+void DuckerLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int width, int height, float position,
+                                          float startAngle, float endAngle, juce::Slider&)
+{
+    const auto& t = Zanders::theme();
+    const float s = getUiScale();
+    const auto bounds = juce::Rectangle (x, y, width, height).toFloat();
+    const float size  = juce::jmin (bounds.getWidth(), bounds.getHeight());
+    const auto  centre = bounds.getCentre();
+
+    // The engraved ring: eleven ticks, the ends and the middle long.
+    for (int i = 0; i <= 10; ++i)
+    {
+        const float a   = startAngle + (endAngle - startAngle) * (float) i / 10.0f;
+        const float len = (i % 5 == 0 ? 6.0f : 3.0f) * s;
+        juce::Path tick;
+        tick.addRectangle (-0.75f * s, -size * 0.5f, 1.5f * s, len);
+        g.setColour (t.ink);
+        g.fillPath (tick, juce::AffineTransform::rotation (a).translated (centre));
+    }
+
+    // The knob: its skirt three quarters of the footprint (a small knob's
+    // skirt is 0.84 of the size it is given).
+    const float angle = startAngle + (endAngle - startAngle) * juce::jlimit (0.0f, 1.0f, position);
+    drawKnob (g, centre, size * 0.75f / 0.84f, angle, false);
+}
+
 void DuckButton::paintButton (juce::Graphics& g, bool shouldDrawHighlighted, bool shouldDrawDown)
 {
     const auto& t = Zanders::theme();
     const auto  b = getLocalBounds().toFloat();
-    const float s = b.getHeight() / 20.0f;
+    const float s = b.getHeight() / 24.0f;
     const bool  on = getToggleState();
     const bool  latched = on || shouldDrawDown;   // the key stays in while it holds the duck
 
-    const auto key = b.reduced (0.5f * s, 0.0f).withHeight (18.0f * s);
+    const auto key = b.reduced (0.5f * s, 0.0f).withHeight (22.0f * s);
     Draw::key (g, key, latched, t, s);
     if (shouldDrawHighlighted && ! latched)
     {
@@ -132,36 +109,462 @@ void DuckButton::paintButton (juce::Graphics& g, bool shouldDrawHighlighted, boo
         g.fillRoundedRectangle (key, 3.0f * s);
     }
 
-    drawKeyFace (g, key, { on ? "DUCKING" : "DUCK", Fonts::legend (11.0f * s, false, 0.3f),
-                           { 8.0f * s, 3.0f * s }, on, isEnabled() }, t, s);
+    const auto  font = Fonts::legend (11.0f * s, true, 0.3f);
+    const juce::String text = "DUCK";
+    const float lampW = 8.0f * s;
+    const float gap   = 6.0f * s;
+    const float tw    = Fonts::width (font, text);
+    const float left  = key.getCentreX() - (lampW + gap + tw) * 0.5f;
+    Draw::keyLamp (g, { left, key.getCentreY() - 1.5f * s, lampW, 3.0f * s }, on, t, s);
+    g.setFont (font);
+    g.setColour (isEnabled() ? t.keyLegend : t.keyLegend.withMultipliedAlpha (0.45f));
+    g.drawText (text, juce::Rectangle (left + lampW + gap, key.getY(), tw + 2.0f * s, key.getHeight()),
+                juce::Justification::centredLeft, false);
 }
 
-void KeyPair::paintButton (juce::Graphics& g, bool shouldDrawHighlighted, bool)
+// ===========================================================================
+// SegmentTray
+// ===========================================================================
+SegmentTray::SegmentTray (const juce::String& name, juce::StringArray choices, const juce::String& tip)
+    : labels (std::move (choices))
+{
+    setName (name);
+    setTitle (name);
+    setTooltip (tip);
+}
+
+void SegmentTray::setSelected (int index)
+{
+    const int clamped = index >= 0 && index < labels.size() ? index : -1;
+    if (clamped != selected)
+    {
+        selected = clamped;
+        repaint();
+    }
+}
+
+juce::Rectangle<float> SegmentTray::segment (int index) const
+{
+    const float k     = (float) getHeight() / 22.0f;
+    const auto  inner = getLocalBounds().toFloat().reduced (3.0f * k);   // a 1 px edge and 2 px of padding
+    const float gap   = 2.0f * k;
+    const int   n     = juce::jmax (1, labels.size());
+    const float w     = (inner.getWidth() - gap * (float) (n - 1)) / (float) n;
+    return { inner.getX() + (float) index * (w + gap), inner.getY(), w, inner.getHeight() };
+}
+
+int SegmentTray::segmentAt (juce::Point<float> p) const
+{
+    for (int i = 0; i < labels.size(); ++i)
+        if (segment (i).expanded (1.0f).contains (p))
+            return i;
+    return -1;
+}
+
+void SegmentTray::paint (juce::Graphics& g)
 {
     const auto& t = Zanders::theme();
-    const auto  b = getLocalBounds().toFloat();
-    const float s = b.getHeight() / 20.0f;   // 18 px keys plus room for their shadow
-    const bool  right = getToggleState();
+    const float k = (float) getHeight() / 22.0f;
+    Draw::recess (g, getLocalBounds().toFloat().withTrimmedBottom (Draw::hairline (k)), 3.0f * k, t.window, t, k);
 
-    const float gap = 8.0f * s;
-    const float w   = (b.getWidth() - gap) * 0.5f;
-    const std::array<juce::Rectangle<float>, 2> keys {{
-        { b.getX(),           b.getY(), w, 18.0f * s },
-        { b.getX() + w + gap, b.getY(), w, 18.0f * s }
-    }};
-
-    for (size_t i = 0; i < 2; ++i)
+    for (int i = 0; i < labels.size(); ++i)
     {
-        const bool active = (i == 1) == right;
-        Draw::key (g, keys[i], active, t, s);
-        if (shouldDrawHighlighted && ! active)
+        const auto r = segment (i);
+        const bool on = i == selected;
+        if (on)
         {
-            g.setColour (juce::Colours::white.withAlpha (0.05f));
-            g.fillRoundedRectangle (keys[i], 3.0f * s);
+            g.setColour (juce::Colours::black.withAlpha (0.6f));
+            g.fillRoundedRectangle (r.translated (0.0f, k), 2.0f * k);
+            g.setGradientFill (juce::ColourGradient::vertical (t.keyTop, r.getY(), t.keyBottom, r.getBottom()));
+            g.fillRoundedRectangle (r, 2.0f * k);
+            g.setColour (juce::Colours::white.withAlpha (0.18f));
+            g.fillRect (r.reduced (2.0f * k, 0.0f).withHeight (Draw::hairline (k)));
         }
-        drawKeyFace (g, keys[i], { names[i], Fonts::legend (11.0f * s, false, 0.14f),
-                                   { 8.0f * s, 3.0f * s }, active, isEnabled() }, t, s);
+
+        juce::Colour colour = t.switchIdle;
+        if (on)
+            colour = t.ledAmber;
+        else if (i == hovered)
+            colour = t.keyLegend;
+
+        if (drawIcon != nullptr)
+            drawIcon (g, i, r, colour);
+        else
+        {
+            g.setFont (Fonts::legend (11.0f * k, true, 0.08f));
+            g.setColour (colour);
+            g.drawText (labels[i], r, juce::Justification::centred, false);
+        }
     }
+}
+
+void SegmentTray::mouseMove (const juce::MouseEvent& e)
+{
+    if (const int now = segmentAt (e.position); now != hovered)
+    {
+        hovered = now;
+        repaint();
+    }
+}
+
+void SegmentTray::mouseExit (const juce::MouseEvent&)
+{
+    hovered = -1;
+    repaint();
+}
+
+void SegmentTray::mouseDown (const juce::MouseEvent& e)
+{
+    if (const int index = segmentAt (e.position); index >= 0 && onPick != nullptr)
+        onPick (index);
+}
+
+// ===========================================================================
+// CurveView
+// ===========================================================================
+CurveView::CurveView (DuckerAudioProcessor& p) : processorRef (p)
+{
+    setTitle ("Duck curve");
+    setTooltip ("The duck curve over one Rate division: drag a point to move it, double-click to add one "
+                "or to take one away, or choose one and nudge it with the arrow keys.");
+    setWantsKeyboardFocus (true);
+    refreshCurve();
+}
+
+juce::Rectangle<float> CurveView::plot() const
+{
+    const float k = s();
+    return { plotLeft * k, plotTop * k,
+             (designWidth - plotLeft - plotRight) * k, (designHeight - plotTop - plotBelow) * k };
+}
+
+juce::Point<float> CurveView::toScreen (DuckCurve::Point p) const
+{
+    const auto r = plot();
+    return { r.getX() + p.x * r.getWidth(), r.getY() + (1.0f - p.y) * r.getHeight() };
+}
+
+DuckCurve::Point CurveView::toCurve (juce::Point<float> at) const
+{
+    const auto r = plot();
+    return { juce::jlimit (0.0f, 1.0f, (at.x - r.getX()) / r.getWidth()),
+             juce::jlimit (0.0f, 1.0f, 1.0f - (at.y - r.getY()) / r.getHeight()) };
+}
+
+int CurveView::handleAt (juce::Point<float> at) const
+{
+    int   nearest  = -1;
+    float distance = 12.0f * s();   // a 24 px target round each point
+    for (size_t i = 0; i < points.size(); ++i)
+        if (const float d = at.getDistanceFrom (toScreen (points[i])); d <= distance)
+        {
+            distance = d;
+            nearest  = (int) i;
+        }
+    return nearest;
+}
+
+void CurveView::movePoint (size_t index, DuckCurve::Point to)
+{
+    if (index >= points.size())
+        return;
+    auto& p = points[index];
+    p.y = juce::jlimit (0.0f, 1.0f, to.y);
+    if (index > 0 && index + 1 < points.size())   // the ends stay at the division's start and end
+        p.x = juce::jlimit (points[index - 1].x + DuckCurve::kMinGap, points[index + 1].x - DuckCurve::kMinGap, to.x);
+}
+
+void CurveView::commit (DuckerAudioProcessor::CurveChange change)
+{
+    processorRef.setCurve (points, change);
+    points       = processorRef.getCurve();
+    curveVersion = processorRef.getCurveVersion();
+    repaint();
+}
+
+void CurveView::refreshCurve()
+{
+    if (dragging >= 0 || processorRef.getCurveVersion() == curveVersion)
+        return;
+    points       = processorRef.getCurve();
+    curveVersion = processorRef.getCurveVersion();
+    if (chosen >= (int) points.size())
+        chosen = -1;
+    repaint();
+}
+
+void CurveView::tick (float phase, float curveValue, float gainDb, float inputDb, float depthDb)
+{
+    phaseNow = juce::jlimit (0.0f, 1.0f, phase);
+    curveNow = juce::jlimit (0.0f, 1.0f, curveValue);
+    depthNow = depthDb;
+    glow     = juce::jmin (1.0f, std::pow (std::abs (gainDb) / fullGlowDb, 1.25f));
+
+    // The playhead writes the sound into each column it has passed since the
+    // last frame: what went in, and what came out, on the window's own scale
+    // (the top unity, the bottom all of Depth), so the green follows the curve.
+    const float in  = waveLevel (inputDb);
+    const float out = depthDb > 0.05f ? in * curveNow : in;
+    const int column = juce::jmin (waveColumns - 1, (int) (phaseNow * (float) waveColumns));
+    const int ahead  = lastColumn < 0 ? 0 : (column - lastColumn + waveColumns) % waveColumns;
+    const int from   = ahead == 0 || ahead > waveColumns * 3 / 4 ? column : (lastColumn + 1) % waveColumns;
+    for (int c = from;; c = (c + 1) % waveColumns)
+    {
+        waveIn[(size_t) c]  = in;
+        waveOut[(size_t) c] = out;
+        if (c == column)
+            break;
+    }
+    lastColumn = column;
+    repaint();
+}
+
+void CurveView::paint (juce::Graphics& g)
+{
+    const auto& t = Zanders::theme();
+    const float k = s();
+    const auto  bounds = getLocalBounds().toFloat();
+    Draw::recess (g, bounds, 4.0f * k, t.meterWindow, t, k, { true, false });
+
+    juce::Graphics::ScopedSaveState state (g);
+    {
+        juce::Path clip;
+        clip.addRoundedRectangle (bounds, 4.0f * k);
+        g.reduceClipRegion (clip);
+    }
+
+    const auto r = plot();
+    drawScale (g, t);
+    drawWave (g, t, r);
+    drawCurve (g, t, r);
+    drawHandles (g, t);
+}
+
+void CurveView::drawScale (juce::Graphics& g, const Zanders::Theme& t) const
+{
+    const float k = s();
+    const auto  r = plot();
+
+    // The grid: quarters of the division across, quarters of Depth down; the middle lines stronger.
+    for (int i = 1; i < 4; ++i)
+    {
+        const bool middle = i == 2;
+        const float x = r.getX() + r.getWidth() * (float) i * 0.25f;
+        const float y = r.getY() + r.getHeight() * (float) i * 0.25f;
+        g.setColour (juce::Colours::white.withAlpha (middle ? 0.1f : 0.05f));
+        g.fillRect (juce::Rectangle (x, r.getY(), Draw::hairline (k), r.getHeight()));
+        g.setColour (juce::Colours::white.withAlpha (middle ? 0.07f : 0.035f));
+        g.fillRect (juce::Rectangle (r.getX(), y, r.getWidth(), Draw::hairline (k)));
+    }
+
+    g.setFont (Fonts::readout (8.5f * k));
+    g.setColour (t.switchIdle);
+    const juce::String minus = juce::CharPointer_UTF8 ("\xe2\x88\x92");
+    const std::array<std::pair<juce::String, float>, 3> db {{
+        { "0 dB", 0.0f }, { minus + scaleNumber (depthNow * 0.5f), 0.5f }, { minus + scaleNumber (depthNow), 1.0f }
+    }};
+    for (const auto& [text, down] : db)
+        g.drawText (text, juce::Rectangle (0.0f, r.getY() + r.getHeight() * down - 5.0f * k, 34.0f * k, 10.0f * k),
+                    juce::Justification::centredRight, false);
+
+    for (int beat = 1; beat <= 4; ++beat)
+        g.drawText (juce::String (beat),
+                    juce::Rectangle (r.getX() + r.getWidth() * (float) (beat - 1) * 0.25f + 3.0f * k, r.getBottom() + 8.0f * k,
+                                     20.0f * k, 10.0f * k),
+                    juce::Justification::centredLeft, false);
+}
+
+void CurveView::drawWave (juce::Graphics& g, const Zanders::Theme& t, juce::Rectangle<float> r) const
+{
+    const float k   = s();
+    const float gap = k;
+    const float w   = (r.getWidth() - gap * (float) (waveColumns - 1)) / (float) waveColumns;
+    const float tallest = r.getHeight() * 0.9f;
+
+    for (int c = 0; c < waveColumns; ++c)
+    {
+        const float x   = r.getX() + (float) c * (w + gap);
+        const float in  = waveIn[(size_t) c] * tallest;
+        const float out = waveOut[(size_t) c] * tallest;
+        if (in > 0.0f)
+        {
+            g.setColour (juce::Colours::white.withAlpha (0.075f));
+            g.fillRoundedRectangle (juce::Rectangle (x, r.getCentreY() - in * 0.5f, w, in), k);
+        }
+        if (out > 0.0f)
+        {
+            // Older columns fade: how far the playhead has gone since it wrote this one.
+            const float x01 = ((float) c + 0.5f) / (float) waveColumns;
+            const float age = phaseNow - x01 - std::floor (phaseNow - x01);
+            g.setColour (t.meterLow.withAlpha (0.95f - 0.6f * age));
+            g.fillRoundedRectangle (juce::Rectangle (x, r.getCentreY() - out * 0.5f, w, out), k);
+        }
+    }
+}
+
+void CurveView::drawCurve (juce::Graphics& g, const Zanders::Theme& t, juce::Rectangle<float> r) const
+{
+    const float k = s();
+    constexpr int steps = 160;
+
+    juce::Path edge;
+    for (int i = 0; i <= steps; ++i)
+    {
+        const float x = (float) i / (float) steps;
+        const auto  p = toScreen ({ x, DuckCurve::valueAt (points, x) });
+        if (i == 0)
+            edge.startNewSubPath (p);
+        else
+            edge.lineTo (p);
+    }
+
+    // The veil over what the curve takes away: everything above it.
+    juce::Path veil (edge);
+    const float overhang = 20.0f * k;
+    veil.lineTo (r.getRight() + overhang, toScreen ({ 1.0f, points.back().y }).y);
+    veil.lineTo (r.getRight() + overhang, r.getY() - overhang);
+    veil.lineTo (r.getX() - overhang, r.getY() - overhang);
+    veil.lineTo (r.getX() - overhang, toScreen ({ 0.0f, points.front().y }).y);
+    veil.closeSubPath();
+    g.setColour (juce::Colours::black.withAlpha (0.32f));
+    g.fillPath (veil);
+
+    const juce::PathStrokeType::JointStyle joint = juce::PathStrokeType::curved;
+    g.setColour (t.ledAmber.withAlpha (0.25f));
+    g.strokePath (edge, juce::PathStrokeType (6.0f * k, joint, juce::PathStrokeType::rounded));
+    g.setColour (t.ledAmber);
+    g.strokePath (edge, juce::PathStrokeType (2.0f * k, joint, juce::PathStrokeType::rounded));
+
+    // The playhead, and the bead where the gain is now: it glows as hard as it ducks.
+    const float x = r.getX() + phaseNow * r.getWidth();
+    g.setColour (juce::Colours::white.withAlpha (0.22f));
+    g.fillRect (juce::Rectangle (x, r.getY(), Draw::hairline (k), r.getHeight()));
+
+    const auto bead = juce::Rectangle (8.0f * k, 8.0f * k).withCentre (toScreen ({ phaseNow, curveNow }));
+    juce::Path shape;
+    shape.addEllipse (bead.expanded ((1.0f + 3.0f * glow) * k));
+    juce::DropShadow (t.ledAmber, juce::jmax (1, juce::roundToInt ((4.0f + 14.0f * glow) * k)), {}).drawForPath (g, shape);
+    g.setColour (juce::Colours::white);
+    g.fillEllipse (bead);
+}
+
+void CurveView::drawHandles (juce::Graphics& g, const Zanders::Theme& t) const
+{
+    const float k = s();
+    for (size_t i = 0; i < points.size(); ++i)
+    {
+        const auto c   = toScreen (points[i]);
+        const bool hot = (int) i == hovered || (int) i == dragging;
+        const auto ring = juce::Rectangle (11.0f * k, 11.0f * k).withCentre (c);
+
+        g.setColour (juce::Colours::black.withAlpha (0.6f));
+        g.fillEllipse (ring.expanded (k));
+        g.setColour (t.ledAmber);
+        g.fillEllipse (ring);
+        if (! hot)
+        {
+            g.setColour (t.meterWindow);
+            g.fillEllipse (ring.reduced (2.0f * k));
+        }
+        if ((int) i == chosen && hasKeyboardFocus (false))
+        {
+            g.setColour (t.ledAmber);
+            g.drawEllipse (ring.expanded (3.0f * k), 2.0f * k);
+        }
+    }
+}
+
+void CurveView::mouseMove (const juce::MouseEvent& e)
+{
+    if (const int now = handleAt (e.position); now != hovered)
+    {
+        hovered = now;
+        setMouseCursor (now >= 0 ? juce::MouseCursor::DraggingHandCursor : juce::MouseCursor::NormalCursor);
+        repaint();
+    }
+}
+
+void CurveView::mouseExit (const juce::MouseEvent&)
+{
+    if (dragging < 0 && hovered >= 0)
+    {
+        hovered = -1;
+        repaint();
+    }
+}
+
+void CurveView::mouseDown (const juce::MouseEvent& e)
+{
+    chosen   = handleAt (e.position);
+    dragging = chosen;
+    repaint();
+}
+
+void CurveView::mouseDrag (const juce::MouseEvent& e)
+{
+    if (dragging < 0)
+        return;
+    movePoint ((size_t) dragging, toCurve (e.position));
+    commit (DuckerAudioProcessor::CurveChange::fromState);   // the host hears once, at the end of the drag
+}
+
+void CurveView::mouseUp (const juce::MouseEvent&)
+{
+    if (dragging < 0)
+        return;
+    dragging = -1;
+    commit (DuckerAudioProcessor::CurveChange::fromEditor);
+}
+
+void CurveView::mouseDoubleClick (const juce::MouseEvent& e)
+{
+    const int at = handleAt (e.position);
+    if (at > 0 && at + 1 < (int) points.size() && points.size() > DuckCurve::kMinPoints)
+    {
+        points.erase (points.begin() + at);   // an inner point goes; the ends stay
+        chosen = -1;
+        hovered = -1;
+        commit (DuckerAudioProcessor::CurveChange::fromEditor);
+        return;
+    }
+    if (at >= 0 || points.size() >= DuckCurve::kMaxPoints || ! plot().expanded (4.0f * s()).contains (e.position))
+        return;
+
+    const auto p = toCurve (e.position);
+    const auto after = std::find_if (points.begin(), points.end(), [&p] (const DuckCurve::Point& q) { return q.x > p.x; });
+    if (after == points.begin() || after == points.end()
+        || p.x - std::prev (after)->x < DuckCurve::kMinGap || after->x - p.x < DuckCurve::kMinGap)
+        return;
+    chosen = (int) std::distance (points.begin(), points.insert (after, p));
+    commit (DuckerAudioProcessor::CurveChange::fromEditor);
+}
+
+bool CurveView::keyPressed (const juce::KeyPress& key)
+{
+    if (chosen < 0 || chosen >= (int) points.size())
+        return false;
+
+    const float step = key.getModifiers().isShiftDown() ? 0.002f : 0.01f;
+    DuckCurve::Point to = points[(size_t) chosen];
+    const int code = key.getKeyCode();
+    if (code == juce::KeyPress::upKey)         to.y += step;
+    else if (code == juce::KeyPress::downKey)  to.y -= step;
+    else if (code == juce::KeyPress::leftKey)  to.x -= step;
+    else if (code == juce::KeyPress::rightKey) to.x += step;
+    else if ((code == juce::KeyPress::deleteKey || code == juce::KeyPress::backspaceKey)
+             && chosen > 0 && chosen + 1 < (int) points.size())
+    {
+        points.erase (points.begin() + chosen);
+        chosen = -1;
+        commit (DuckerAudioProcessor::CurveChange::fromEditor);
+        return true;
+    }
+    else
+        return false;
+
+    movePoint ((size_t) chosen, to);
+    commit (DuckerAudioProcessor::CurveChange::fromEditor);
+    return true;
 }
 
 // ===========================================================================
@@ -174,65 +577,88 @@ DuckerAudioProcessorEditor::DuckerAudioProcessorEditor (DuckerAudioProcessor& p)
     Zanders::ThemeManager::get().reloadSavedMode();
     Zanders::ThemeManager::get().addListener (this);
     setLookAndFeel (&lnf);
-    addAndMakeVisible (plate);
 
-    auto setupFader = [this] (juce::Slider& sl, const juce::String& tip)
-    {
-        sl.setSliderStyle (juce::Slider::LinearHorizontal);
-        sl.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
-        sl.setTooltip (tip);
-        plate.addAndMakeVisible (sl);
-    };
-    auto setupKnob = [this] (juce::Slider& sl, const juce::String& tip)
+    auto setupKnob = [this] (juce::Slider& sl, const juce::String& tip, double home)
     {
         sl.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+        sl.setRotaryParameters (juce::MathConstants<float>::pi * 1.25f, juce::MathConstants<float>::pi * 2.75f, true);
         sl.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+        sl.setDoubleClickReturnValue (true, home);
         sl.setTooltip (tip);
-        plate.addAndMakeVisible (sl);
+        sl.onValueChange = [this] { repaint(); };
+        addAndMakeVisible (sl);
     };
+    setupKnob (depthKnob,  "Depth: how far down the bottom of the curve takes the signal.", 12.0);
+    setupKnob (smoothKnob, "Smooth: rounds off any step in the curve, so a hard edge doesn't click.", 2.0);
+    setupKnob (shiftKnob,  "Shift: moves the curve later (right) or earlier (left) through the division.", 0.0);
 
-    setupFader (depthSlider,     "Depth: how far the signal goes down. The harder it ducks, the harder the face is hit.");
-    setupFader (thresholdSlider, "Threshold: how loud the key must be to duck the signal (KEY).");
-    setupFader (rateSlider,      "Rate: how often the beat ducks the signal, from a whole note to a sixteenth (SYNC).");
-    setupKnob  (attackKnob,      "Attack: how fast the signal goes down.");
-    setupKnob  (holdKnob,        "Hold: how long it stays down after the key or the beat has gone.");
-    setupKnob  (releaseKnob,     "Release: how long it takes to come back up.");
+    thresholdSlider.setSliderStyle (juce::Slider::LinearHorizontal);
+    thresholdSlider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+    thresholdSlider.setDoubleClickReturnValue (true, -30.0);
+    thresholdSlider.setTooltip ("Threshold: how loud the key must get to start the curve (KEY).");
+    thresholdSlider.onValueChange = [this] { repaint (layout.thresholdValue.getSmallestIntegerContainer()); };
 
-    plate.addAndMakeVisible (themeSwitch);
-    plate.addAndMakeVisible (presetWindow);
-    plate.addAndMakeVisible (faceToggle);
-    plate.addAndMakeVisible (sourceToggle);
-    plate.addAndMakeVisible (duckButton);
+    for (auto* c : std::initializer_list<juce::Component*> { &themeSwitch, &presetWindow, &curveView, &shapeTray,
+                                                             &rateTray, &sourceTray, &duckButton, &thresholdSlider })
+        addAndMakeVisible (c);
 
-    // The face isn't a parameter: it rides on the plug-in's state.
-    faceToggle.setToggleState (processorRef.getFace() == DuckerAudioProcessor::Face::possessed, juce::dontSendNotification);
-    faceToggle.onClick = [this]
+    // SHAPE loads a curve; it lights the key whose curve is drawn now, if any.
+    shapeTray.drawIcon = [] (juce::Graphics& g, int index, juce::Rectangle<float> area, juce::Colour colour)
     {
-        processorRef.setFace (faceToggle.getToggleState() ? DuckerAudioProcessor::Face::possessed
-                                                          : DuckerAudioProcessor::Face::press);
-        plate.repaint();
+        const float k   = area.getHeight() / 16.0f;
+        const auto  box = juce::Rectangle (24.0f * k, 11.0f * k).withCentre (area.getCentre());
+        const auto& pts = DuckCurve::shapes()[(size_t) index].points;
+        juce::Path icon;
+        for (int i = 0; i <= 24; ++i)
+        {
+            const juce::Point at (box.getX() + box.getWidth() * (1.0f + (float) i) / 26.0f,
+                                  box.getY() + box.getHeight() * (1.0f + 9.0f * (1.0f - DuckCurve::valueAt (pts, (float) i / 24.0f))) / 11.0f);
+            if (i == 0) icon.startNewSubPath (at); else icon.lineTo (at);
+        }
+        if (colour == Zanders::theme().ledAmber)
+        {
+            g.setColour (colour.withAlpha (0.3f));
+            g.strokePath (icon, juce::PathStrokeType (4.0f * k, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        }
+        g.setColour (colour);
+        g.strokePath (icon, juce::PathStrokeType (1.6f * k, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    };
+    shapeTray.onPick = [this] (int index)
+    {
+        processorRef.setCurve (DuckCurve::shapes()[(size_t) index].points);
+        curveView.refreshCurve();
+        shapeTray.setSelected (index);
     };
 
     auto& apvts = processorRef.getApvts();
+    rateAttachment = std::make_unique<juce::ParameterAttachment> (
+        *apvts.getParameter ("rate"), [this] (float v) { rateTray.setSelected (juce::roundToInt (v)); });
+    rateTray.onPick = [this] (int index) { rateAttachment->setValueAsCompleteGesture ((float) index); };
+
+    sourceAttachment = std::make_unique<juce::ParameterAttachment> (*apvts.getParameter ("source"), [this] (float v)
+    {
+        sourceTray.setSelected (juce::roundToInt (v));
+        thresholdSlider.setAlpha (isSync() ? 0.45f : 1.0f);   // Threshold sits back while the beat drives it
+        repaint();
+    });
+    sourceTray.onPick = [this] (int index) { sourceAttachment->setValueAsCompleteGesture ((float) index); };
+
+    rateAttachment->sendInitialUpdate();
+    sourceAttachment->sendInitialUpdate();
+
     duckAttachment      = std::make_unique<APVTS::ButtonAttachment> (apvts, "duck",      duckButton);
-    sourceAttachment    = std::make_unique<APVTS::ButtonAttachment> (apvts, "source",    sourceToggle);
-    depthAttachment     = std::make_unique<APVTS::SliderAttachment> (apvts, "depth",     depthSlider);
     thresholdAttachment = std::make_unique<APVTS::SliderAttachment> (apvts, "threshold", thresholdSlider);
-    rateAttachment      = std::make_unique<APVTS::SliderAttachment> (apvts, "rate",      rateSlider);
-    attackAttachment    = std::make_unique<APVTS::SliderAttachment> (apvts, "attack",    attackKnob);
-    holdAttachment      = std::make_unique<APVTS::SliderAttachment> (apvts, "hold",      holdKnob);
-    releaseAttachment   = std::make_unique<APVTS::SliderAttachment> (apvts, "release",   releaseKnob);
+    depthAttachment     = std::make_unique<APVTS::SliderAttachment> (apvts, "depth",     depthKnob);
+    smoothAttachment    = std::make_unique<APVTS::SliderAttachment> (apvts, "smooth",    smoothKnob);
+    shiftAttachment     = std::make_unique<APVTS::SliderAttachment> (apvts, "shift",     shiftKnob);
 
     setResizable (true, false);
-    const float least = leastScale (p.wrapperType, designWidth);
-    const int leastWidth  = juce::roundToInt (designWidth  * least);
-    const int leastHeight = juce::roundToInt (designHeight * least);
-    setResizeLimits (leastWidth, leastHeight,
-                     (int) (designWidth * 2.0f), (int) (designHeight * 2.0f));
+    setResizeLimits ((int) designWidth, (int) designHeight, (int) (designWidth * 2.0f), (int) (designHeight * 2.0f));
     if (auto* c = getConstrainer())
         c->setFixedAspectRatio ((double) designWidth / (double) designHeight);
 
-    setSize (leastWidth, leastHeight);
+    setSize ((int) designWidth, (int) designHeight);
+    timerCallback();
     startTimerHz (60);
 }
 
@@ -248,125 +674,35 @@ void DuckerAudioProcessorEditor::themeChanged()
 {
     sendLookAndFeelChange();
     repaint();
-    plate.repaint();
 }
 
 void DuckerAudioProcessorEditor::timerCallback()
 {
     presetWindow.refresh();   // a preset may have come in from the host or another editor
 
-    // The face comes back with a restored project.
-    const bool possessed = processorRef.getFace() == DuckerAudioProcessor::Face::possessed;
-    if (possessed != faceToggle.getToggleState())
+    if (const int version = processorRef.getCurveVersion(); version != curveVersion)
     {
-        faceToggle.setToggleState (possessed, juce::dontSendNotification);
-        plate.repaint();
+        curveVersion = version;
+        curveView.refreshCurve();
+        shapeTray.setSelected (DuckCurve::matchingShape (processorRef.getCurve()));
     }
 
     duckNow    = juce::jlimit (0.0f, 1.0f, processorRef.getDuck());
     gainDbNow  = processorRef.getGainDb();
     keyDbNow   = processorRef.getKeyDb();
     keyOpenNow = processorRef.isKeyOpen();
-    pulseNow   = processorRef.getPulsePhase();
+    phaseNow   = processorRef.getPhase();
     tempoNow   = processorRef.getTempo();
 
-    // How hard it is ducking, and the hit each new duck gives the plate: kicked
-    // by how far it has just gone down, then ringing away.
-    intensity = juce::jmin (1.0f, std::pow (std::abs (gainDbNow) / fullHitDb, 1.25f));
-    energy    = juce::jmin (1.5f, energy * 0.88f + juce::jmax (0.0f, intensity - lastIntensity) * 1.8f);
-    if (energy < 0.002f)
-        energy = 0.0f;
-    lastIntensity = intensity;
-    for (auto& j : jitter)
-        j = random.nextFloat() * 2.0f - 1.0f;
+    curveView.tick (phaseNow, processorRef.getCurveValue(), gainDbNow, processorRef.getInputDb(),
+                    (float) depthKnob.getValue());
 
-    // The Press's bed: the newest column holds the loudest input since it started.
-    const float level = juce::jmap (juce::jlimit (DuckerEngine::kFloorDb, 0.0f, processorRef.getInputDb()),
-                                    DuckerEngine::kFloorDb, 0.0f, 0.0f, 1.0f);
-    const size_t newest = (bedHead + bedColumns - 1) % bedColumns;
-    bed[newest] = juce::jmax (bed[newest], level);
-    if (++bedTick >= ticksPerBedColumn)
-    {
-        bedTick = 0;
-        bed[bedHead] = level;
-        bedHead = (bedHead + 1) % bedColumns;
-    }
-
-    // Possessed's trace: a scribble as wide as the duck is hard, a hair of
-    // tremor at rest.
-    quakeTime += 1.0f / 60.0f;
-    quake[quakeHead] = juce::jlimit (-1.0f, 1.0f, (intensity * 0.9f + energy * 0.5f) * (random.nextFloat() * 2.0f - 1.0f)
-                                                    + 0.04f * std::sin (quakeTime * 40.0f));
-    quakeHead = (quakeHead + 1) % quakeColumns;
-
-    // The fader that the source isn't using sits back.
-    const bool sync = isSync();
-    thresholdSlider.setAlpha (sync ? 0.45f : 1.0f);
-    rateSlider.setAlpha (sync ? 1.0f : 0.45f);
-
-    const bool wasShaking = shaking;
-    applyShake();
-    if (shaking || wasShaking)
-    {
-        plate.repaint();
-        return;
-    }
-
-    // At rest, only the parts that move: the window, the LEDs, the read-outs.
+    // Only the parts that move: the lamps and the key's meter.
     const auto& L = layout;
-    const float pad = 6.0f * L.s;
-    plate.repaint (L.window.expanded (pad).getSmallestIntegerContainer());
-    plate.repaint (L.ledRow.expanded (pad, 0.0f).getSmallestIntegerContainer());
-    plate.repaint (L.depthLabel.getSmallestIntegerContainer());
-    plate.repaint (L.thresholdLabel.getUnion (L.rateLabel).getSmallestIntegerContainer());
-    plate.repaint (L.keyMeter.expanded (4.0f * L.s).getSmallestIntegerContainer());
-    plate.repaint (L.knobValue[0].getUnion (L.knobValue[2]).getSmallestIntegerContainer());
+    repaint (L.ledRow.expanded (6.0f * L.s, 4.0f * L.s).getSmallestIntegerContainer());
+    repaint (L.keyMeter.expanded (4.0f * L.s).getSmallestIntegerContainer());
 }
 
-void DuckerAudioProcessorEditor::applyShake()
-{
-    const float a      = shakeAmount();
-    const bool  active = a > 0.003f;
-    const bool  possessed = isPossessed();
-    const float s = layout.s;
-
-    if (active || shaking)
-    {
-        juce::AffineTransform plateMove;
-        if (active)
-        {
-            const float px  = (possessed ? 9.0f : 7.0f) * s;
-            const float deg = possessed ? 2.2f : 1.2f;
-            plateMove = juce::AffineTransform::rotation (juce::degreesToRadians (jitter[2] * a * deg),
-                                                         (float) getWidth() * 0.5f, (float) getHeight() * 0.5f)
-                            .translated (jitter[0] * a * px, jitter[1] * a * px);
-        }
-        plate.setTransform (plateMove);
-
-        // Possessed: the knobs twitch and the keys rattle in their holes.
-        auto twitch = [&] (juce::Component& c, size_t i, float degrees, float px)
-        {
-            juce::AffineTransform move;
-            if (possessed && active)
-            {
-                const auto centre = c.getBounds().toFloat().getCentre();
-                move = juce::AffineTransform::rotation (juce::degreesToRadians (jitter[i % 12] * a * degrees), centre.x, centre.y)
-                           .translated (jitter[(i + 5) % 12] * a * px * s, jitter[(i + 7) % 12] * a * px * s);
-            }
-            c.setTransform (move);
-        };
-        twitch (attackKnob,   3, 40.0f, 3.0f);
-        twitch (holdKnob,     4, 40.0f, 3.0f);
-        twitch (releaseKnob,  5, 40.0f, 3.0f);
-        twitch (sourceToggle, 6,  0.0f, 2.5f);
-        twitch (duckButton,   8,  0.0f, 2.5f);
-        twitch (faceToggle,   9,  0.0f, 2.0f);
-        twitch (presetWindow, 10, 0.0f, 2.0f);
-    }
-    shaking = active;
-}
-
-// --- Layout ----------------------------------------------------------------
 DuckerAudioProcessorEditor::Layout
 DuckerAudioProcessorEditor::computeLayout (float widthPx) const
 {
@@ -375,66 +711,64 @@ DuckerAudioProcessorEditor::computeLayout (float widthPx) const
     L.s = s;
     auto S = [s] (float v) { return v * s; };
 
-    const float x0 = S (26.0f);              // space-26 padding on every side
-    const float cw = widthPx - 2.0f * x0;    // 308 at 1x
-    float y = S (26.0f);
+    const float x0 = S (24.0f);              // 24 px padding on every side
+    const float cw = widthPx - 2.0f * x0;    // 552 at 1x
+    float y = S (24.0f);
 
-    // Header (20): wordmark, the preset window filling the gap (18 tall),
-    // the theme switch at the right, space-8 apart.
-    L.header      = { x0, y, cw, S (20.0f) };
-    L.themeSwitch = { x0 + cw - S (41.0f), y + S (2.0f), S (41.0f), S (16.0f) };
+    // The header: wordmark, preset window, theme switch.
+    L.header      = { x0, y, cw, S (22.0f) };
+    L.themeSwitch = { x0 + cw - S (41.0f), y + S (3.0f), S (41.0f), S (16.0f) };
     {
-        const float wordmarkW = Fonts::width (Fonts::legend (S (17.0f), true, 0.04f), "ZANDERS Ducker");
-        const float left      = x0 + wordmarkW + S (10.0f);
-        L.presetWindow = { left, y + S (1.0f), L.themeSwitch.getX() - S (8.0f) - left, S (18.0f) };
+        const float wordmarkW = Fonts::width (Fonts::legend (S (19.0f), true, 0.04f), "ZANDERS Ducker");
+        const float left      = x0 + wordmarkW + S (20.0f);
+        L.presetWindow = { left, y + S (1.0f), L.themeSwitch.getX() - S (14.0f) - left, S (20.0f) };
     }
-    y += S (20.0f) + S (14.0f);
+    y += S (22.0f) + S (14.0f);
 
-    // The LEDs, and the face keys at the right (2 x 48 + space-8).
-    L.faceKeys = { x0 + cw - S (104.0f), y, S (104.0f), S (20.0f) };
-    L.ledRow   = { x0, y, cw - S (108.0f), S (18.0f) };
-    y += S (18.0f) + S (6.0f);
+    L.ledRow = { x0, y, cw, S (14.0f) };
+    y += S (14.0f) + S (8.0f);
 
-    // The window, where the face does its work.
-    L.window = { x0, y, cw, S (windowH) };
+    L.window = { x0, y, cw, S (CurveView::designHeight) };
     y = L.window.getBottom() + S (20.0f);
 
-    // Depth: the main fader.
-    L.depthLabel = { x0, y, cw, S (14.0f) };
-    L.depthFader = { x0, y + S (20.0f), cw, S (20.0f) };
-    y = L.depthFader.getBottom() + S (20.0f);
+    // The strip: the selectors and Threshold, then Depth, then Smooth and Shift.
+    const float stripH = S (126.0f);
+    L.stripTop    = y;
+    L.stripBottom = y + stripH;
+    L.separatorX  = { x0 + S (290.0f), x0 + S (402.0f) };
 
-    // Threshold and Rate side by side, space-22 apart; over the Threshold
-    // fader, the key's level on the fader's own scale.
-    {
-        const float colW = (cw - S (22.0f)) * 0.5f;
-        L.thresholdLabel = { x0, y, colW, S (14.0f) };
-        L.thresholdFader = { x0, y + S (24.0f), colW, S (20.0f) };
-        const auto travel = faderTravel (L.thresholdFader);
-        L.keyMeter       = { travel.getX(), y + S (17.0f), travel.getWidth(), S (6.0f) };
-        L.rateLabel      = { x0 + colW + S (22.0f), y, colW, S (14.0f) };
-        L.rateFader      = { x0 + colW + S (22.0f), y + S (24.0f), colW, S (20.0f) };
-    }
-    y += S (44.0f) + S (20.0f);
-
-    // Source: legend, its two keys (2 x 58 + space-8), then the DUCK key filling the rest.
-    L.sourceLabel = { x0, y, S (60.0f), S (18.0f) };
-    L.sourceKeys  = { x0 + S (64.0f), y, S (124.0f), S (20.0f) };
-    L.duckKey     = { x0 + S (196.0f), y, cw - S (196.0f), S (20.0f) };
-    y += S (20.0f) + S (20.0f);
-
-    // Engraved divider, then three knobs, space-22 apart: legend above, value below.
-    L.dividerY = y;
-    y += S (2.0f) + S (20.0f);
-    const float colW  = (cw - 2.0f * S (22.0f)) / 3.0f;
-    const float knobD = S (60.0f);
+    const float labelW = S (70.0f);
+    const float ctrlX  = x0 + labelW + S (10.0f);
+    const float ctrlW  = S (290.0f - 20.0f) - labelW - S (10.0f);   // 190
+    const std::array<float, 4> rowY {{ y, y + S (32.0f), y + S (64.0f), y + S (96.0f) }};
     for (size_t i = 0; i < 3; ++i)
+        L.rowLabel[i] = { x0, rowY[i], labelW, S (22.0f) };
+    L.rowLabel[3] = { x0, rowY[3], labelW, S (30.0f) };
+
+    L.shapeTray  = { ctrlX, rowY[0], ctrlW, S (22.0f) };
+    L.rateTray   = { ctrlX, rowY[1], ctrlW, S (22.0f) };
+    L.sourceTray = { ctrlX, rowY[2], S (96.0f), S (22.0f) };
+    L.duckKey    = { ctrlX + S (106.0f), rowY[2], ctrlW - S (106.0f), S (24.0f) };
+
+    const float meterColW = ctrlW - S (46.0f) - S (10.0f);   // 134
+    L.thresholdFader = { ctrlX, rowY[3] + S (11.0f), meterColW, S (20.0f) };
+    const auto travel = faderTravel (L.thresholdFader);
+    L.keyMeter       = { travel.getX(), rowY[3] + S (2.0f), travel.getWidth(), S (4.0f) };
+    L.thresholdValue = { ctrlX + meterColW + S (10.0f), L.thresholdFader.getY(), S (46.0f), S (20.0f) };
+
+    // Depth in the middle column; Smooth and Shift side by side in the last.
+    auto placeKnob = [&] (size_t i, float centreX, float size)
     {
-        const float x = x0 + (float) i * (colW + S (22.0f));
-        L.knobLabel[i] = { x, y, colW, S (14.0f) };
-        L.knob[i]      = juce::Rectangle (knobD, knobD).withCentre ({ x + colW * 0.5f, y + S (16.0f) + knobD * 0.5f });
-        L.knobValue[i] = { x - S (6.0f), L.knob[i].getBottom() + S (2.0f), colW + S (12.0f), S (12.0f) };
-    }
+        const float top = y + (stripH - (S (14.0f + 4.0f + 4.0f + 14.0f) + size)) * 0.5f;
+        L.knobLabel[i] = juce::Rectangle (S (80.0f), S (14.0f)).withCentre ({ centreX, top + S (7.0f) });
+        L.knob[i]      = juce::Rectangle (size, size).withCentre ({ centreX, top + S (18.0f) + size * 0.5f });
+        L.knobValue[i] = juce::Rectangle (S (80.0f), S (14.0f)).withCentre ({ centreX, L.knob[i].getBottom() + S (11.0f) });
+    };
+    placeKnob (0, L.separatorX[0] + S (20.0f + 36.0f), S (72.0f));
+    const float lastLeft = L.separatorX[1] + S (20.0f);
+    const float lastW    = x0 + cw - lastLeft;
+    placeKnob (1, lastLeft + lastW * 0.25f, S (50.0f));
+    placeKnob (2, lastLeft + lastW * 0.75f, S (50.0f));
 
     return L;
 }
@@ -444,112 +778,42 @@ void DuckerAudioProcessorEditor::resized()
     layout = computeLayout ((float) getWidth());
     lnf.setUiScale (layout.s);
 
-    plate.setTransform ({});
-    plate.setBounds (getLocalBounds());
     themeSwitch.setBounds     (layout.themeSwitch.toNearestInt());
     presetWindow.setBounds    (layout.presetWindow.toNearestInt());
-    faceToggle.setBounds      (layout.faceKeys.toNearestInt());
-    depthSlider.setBounds     (layout.depthFader.toNearestInt());
-    thresholdSlider.setBounds (layout.thresholdFader.toNearestInt());
-    rateSlider.setBounds      (layout.rateFader.toNearestInt());
-    sourceToggle.setBounds    (layout.sourceKeys.toNearestInt());
+    curveView.setBounds       (layout.window.toNearestInt());
+    shapeTray.setBounds       (layout.shapeTray.toNearestInt());
+    rateTray.setBounds        (layout.rateTray.toNearestInt());
+    sourceTray.setBounds      (layout.sourceTray.toNearestInt());
     duckButton.setBounds      (layout.duckKey.toNearestInt());
-    // Line the key meter up with the fader's travel as JUCE actually lays it
-    // out at this size (its thumb inset is whole pixels, capped at 12).
+    thresholdSlider.setBounds (layout.thresholdFader.toNearestInt());
     const auto travel = faderTravel (thresholdSlider.getBounds().toFloat());
     layout.keyMeter = layout.keyMeter.withX (travel.getX()).withWidth (travel.getWidth());
 
-    attackKnob.setBounds      (layout.knob[0].toNearestInt());
-    holdKnob.setBounds        (layout.knob[1].toNearestInt());
-    releaseKnob.setBounds     (layout.knob[2].toNearestInt());
-    shaking = true;   // put every part back where it belongs on the next tick
+    depthKnob.setBounds  (layout.knob[0].toNearestInt());
+    smoothKnob.setBounds (layout.knob[1].toNearestInt());
+    shiftKnob.setBounds  (layout.knob[2].toNearestInt());
 }
 
-// --- Paint -----------------------------------------------------------------
 void DuckerAudioProcessorEditor::paint (juce::Graphics& g)
 {
-    // The rack the plate is screwed to: only seen when the plate shakes.
-    g.fillAll (rackColour);
-}
-
-void DuckerAudioProcessorEditor::paintPlate (juce::Graphics& g)
-{
     const auto& t = Zanders::theme();
-    const auto& L = layout;
-
-    plateCache.draw (g, plate.getLocalBounds(), t, L.s);
-    if (isPossessed())
-        drawLooseScrews (g, t);
-
+    plateCache.draw (g, getLocalBounds(), t, layout.s);
     drawHeader (g, t);
     drawLedRow (g, t);
-    if (isPossessed())
-        drawQuake (g, t);
-    else
-        drawPress (g, t);
-    drawLabels (g, t);
+    drawStrip (g, t);
     drawKeyMeter (g, t);
-    Draw::engravedLineH (g, L.window.getX(), L.window.getRight(), L.dividerY, t, L.s);
 }
 
 void DuckerAudioProcessorEditor::drawHeader (juce::Graphics& g, const Zanders::Theme& t) const
 {
-    // Wordmark: ZANDERS in ink-strong, then the plug-in's name in brand-red.
     const auto& L = layout;
     const float s = L.s;
-    const auto font = Fonts::legend (17.0f * s, true, 0.04f);
+    const auto font = Fonts::legend (19.0f * s, true, 0.04f);
     g.setFont (font);
     const juce::String house = "ZANDERS ";
-    const float houseW = Fonts::width (font, house);
     Draw::engravedText (g, house, L.header, juce::Justification::centredLeft, t.inkStrong, t, s);
-
-    const juce::String name = "Ducker";
-    const float a = isPossessed() ? shakeAmount() : 0.0f;
-    if (a < 0.003f)
-    {
-        Draw::engravedText (g, name, L.header.withTrimmedLeft (houseW), juce::Justification::centredLeft, t.brandRed, t, s);
-        return;
-    }
-
-    // Possessed: the name shakes loose, letter by letter.
-    for (int i = 0; i < name.length(); ++i)
-    {
-        const auto letter = name.substring (i, i + 1);
-        const float x = L.header.getX() + houseW + Fonts::width (font, name.substring (0, i));
-        const float w = Fonts::width (font, letter);
-        const auto  r = juce::Rectangle (x, L.header.getY(), w + 4.0f * s, L.header.getHeight());
-        const auto  j = [this, i] (int k) { return jitter[(size_t) ((i + k) % 12)]; };
-
-        juce::Graphics::ScopedSaveState state (g);
-        g.addTransform (juce::AffineTransform::rotation (juce::degreesToRadians (j (4) * a * 14.0f), x + w * 0.5f, r.getCentreY())
-                            .translated (j (2) * a * 2.0f * s, j (7) * a * 3.0f * s));
-        Draw::engravedText (g, letter, r, juce::Justification::centredLeft, t.brandRed, t, s);
-    }
-}
-
-void DuckerAudioProcessorEditor::drawLooseScrews (juce::Graphics& g, const Zanders::Theme& t) const
-{
-    // Over the plate's own screws: spinning, and backing out towards you.
-    const float a = shakeAmount();
-    if (a < 0.003f)
-        return;
-
-    const float s  = layout.s;
-    const auto  r  = plate.getLocalBounds().toFloat();
-    const float in = 12.0f * s;
-    const std::array<juce::Point<float>, 4> centres {{
-        { r.getX() + in, r.getY() + in }, { r.getRight() - in, r.getY() + in },
-        { r.getX() + in, r.getBottom() - in }, { r.getRight() - in, r.getBottom() - in }
-    }};
-    const std::array<float, 4> angles {{ 0.35f, 1.95f, 1.10f, -0.5f }};
-
-    for (size_t i = 0; i < 4; ++i)
-    {
-        const float d = 10.0f * s * (1.0f + juce::jmin (0.6f, 0.5f * a));
-        g.setColour (juce::Colours::black.withAlpha (juce::jmin (0.5f, 0.15f + 0.3f * a)));
-        g.fillEllipse (juce::Rectangle (d + a * 4.0f * s, d + a * 4.0f * s).withCentre (centres[i].translated (0.0f, (1.0f + 5.0f * a) * s)));
-        Draw::screw (g, centres[i], d, angles[i] + jitter[i] * a * 3.8f, t, s);
-    }
+    Draw::engravedText (g, "Ducker", L.header.withTrimmedLeft (Fonts::width (font, house)),
+                        juce::Justification::centredLeft, t.brandRed, t, s);
 }
 
 void DuckerAudioProcessorEditor::drawLedRow (juce::Graphics& g, const Zanders::Theme& t) const
@@ -559,217 +823,88 @@ void DuckerAudioProcessorEditor::drawLedRow (juce::Graphics& g, const Zanders::T
     const auto& r = L.ledRow;
     const bool sync = isSync();
     const float threshold = (float) thresholdSlider.getValue();
-    // The beat's lamp flashes on each division and fades over its first third.
-    const float flash = 1.0f - juce::jlimit (0.0f, 1.0f, pulseNow * 3.0f);
+    const float flash = 1.0f - juce::jlimit (0.0f, 1.0f, phaseNow * 3.0f);   // a blink at the top of each division
 
-    struct Item { const char* name; juce::Colour colour; float level; float x; juce::String value; };
+    struct Item { const char* name; juce::Colour colour; float level; juce::String value; float valueW; };
     const std::array<Item, 3> items {{
-        { "KEY", t.ledGreen, ledLevel (! sync && keyOpenNow, (keyDbNow - threshold) / 24.0f), 0.0f,   {} },
-        { "DCK", t.ledRed,   ledLevel (duckNow > 0.001f, duckNow),                            46.0f,  formatDb (gainDbNow) },
-        { "BPM", t.ledBlue,  ledLevel (sync, flash) * flash,                                  134.0f, juce::String (tempoNow, 1) }
+        { "KEY", t.ledGreen, ledLevel (! sync && keyOpenNow, (keyDbNow - threshold) / 24.0f), {},                         0.0f },
+        { "DCK", t.ledRed,   ledLevel (duckNow > 0.001f, duckNow),                            formatDb (gainDbNow),       50.0f },
+        { "BPM", t.ledBlue,  ledLevel (sync, flash) * flash,                                  juce::String (tempoNow, 1), 40.0f }
     }};
 
+    const auto nameFont = Fonts::legend (12.0f * s, true, 0.08f);
+    float x = r.getX();
     for (const auto& item : items)
     {
-        const float x = r.getX() + item.x * s;
         Draw::led (g, { x + 5.0f * s, r.getCentreY() }, 10.0f * s, item.colour, item.level, t, s);
-        g.setFont (Fonts::legend (12.0f * s, true, 0.08f));
-        Draw::engravedText (g, item.name, { x + 16.0f * s, r.getY(), 24.0f * s, r.getHeight() },
+        x += 16.0f * s;
+        const float nameW = Fonts::width (nameFont, item.name);
+        g.setFont (nameFont);
+        Draw::engravedText (g, item.name, { x, r.getY(), nameW + 2.0f * s, r.getHeight() },
                             juce::Justification::centredLeft, t.ink, t, s);
+        x += nameW;
         if (item.value.isNotEmpty())
         {
-            g.setFont (Fonts::readout (9.0f * s));
-            Draw::engravedText (g, item.value, { x + 41.0f * s, r.getY(), 50.0f * s, r.getHeight() },
+            x += 6.0f * s;
+            g.setFont (Fonts::readout (10.0f * s));
+            Draw::engravedText (g, item.value, { x, r.getY(), item.valueW * s, r.getHeight() },
                                 juce::Justification::centredLeft, t.inkMuted, t, s);
+            x += item.valueW * s;
         }
+        x += 16.0f * s;
     }
 }
 
-void DuckerAudioProcessorEditor::drawPress (juce::Graphics& g, const Zanders::Theme& t) const
+void DuckerAudioProcessorEditor::drawStrip (juce::Graphics& g, const Zanders::Theme& t) const
 {
     const auto& L = layout;
     const float s = L.s;
-    const auto  w = L.window;
-    auto at = [&w, s] (float x, float y, float width, float height)
+    const bool sync = isSync();
+    const auto legend  = Fonts::legend (11.0f * s, true, 0.16f);
+    const auto readout = Fonts::readout (10.0f * s);
+
+    const std::array<const char*, 4> rows {{ "SHAPE", "RATE", "SOURCE", "THRESHOLD" }};
+    g.setFont (legend);
+    for (size_t i = 0; i < rows.size(); ++i)
+        Draw::engravedText (g, rows[i], L.rowLabel[i], juce::Justification::centredLeft,
+                            i == 3 && sync ? t.inkMuted : t.ink, t, s);
+
+    g.setFont (readout);
+    Draw::engravedText (g, formatDb ((float) thresholdSlider.getValue()), L.thresholdValue,
+                        juce::Justification::centredRight, t.inkMuted, t, s);
+
+    // The columns' dividers: a groove with the plate's bevel beside it.
+    for (const float x : L.separatorX)
+        Draw::engravedLineV (g, x, L.stripTop, L.stripBottom, t, s);
+
+    const double shift = shiftKnob.getValue();
+    const std::array<const char*, 3> names {{ "DEPTH", "SMOOTH", "SHIFT" }};
+    const std::array<juce::String, 3> values {{
+        juce::String (depthKnob.getValue(), 1) + " dB",
+        juce::String (smoothKnob.getValue(), 1) + " ms",
+        (shift > 0.5 ? "+" : "") + juce::String (juce::roundToInt (shift)) + " %"
+    }};
+    for (size_t i = 0; i < names.size(); ++i)
     {
-        return juce::Rectangle (w.getX() + x * s, w.getY() + y * s, width * s, height * s);
-    };
-
-    Draw::recess (g, w, 4.0f * s, t.meterWindow, t, s, { true, false });
-    juce::Graphics::ScopedSaveState state (g);
-    {
-        juce::Path clip;
-        clip.addRoundedRectangle (w, 4.0f * s);
-        g.reduceClipRegion (clip);
-    }
-
-    // The ram's guides.
-    Draw::recess (g, at (10.0f, -4.0f, 6.0f, windowH + 8.0f), 3.0f * s, t.groove, t, s, { false, false });
-    Draw::recess (g, at (292.0f, -4.0f, 6.0f, windowH + 8.0f), 3.0f * s, t.groove, t, s, { false, false });
-
-    // Where the ram is: parked at rest, on the bed at a full hit, bouncing off it.
-    const float top    = juce::jmax (4.0f, ramTopAtRest + intensity * ramTravel - energy * std::abs (jitter[3]) * 10.0f);
-    const float bottom = top + ramH;
-    const float room   = juce::jmax (3.0f, bedBase - bottom - 2.0f);
-
-    // The bed: the input's level, flattened red wherever the ram has come down on it.
-    {
-        constexpr float bedX = 30.0f, bedW = 248.0f, gap = 3.0f;
-        const float colW = (bedW - gap * (float) (bedColumns - 1)) / (float) bedColumns;
-        for (int i = 0; i < bedColumns; ++i)
-        {
-            const float h  = bed[(bedHead + (size_t) i) % bedColumns] * bedTallest;
-            const bool  crushed = h > room;
-            const float hh = juce::jmin (h, room);
-            const float x  = bedX + (float) i * (colW + gap);
-            if (crushed)
-            {
-                g.setColour (t.ledRed.withAlpha (0.25f));
-                g.fillRect (at (x - 1.5f, bedBase - hh - 1.5f, colW + 3.0f, hh + 3.0f));
-            }
-            for (float k = 0.0f; k * 5.0f < hh; k += 1.0f)
-            {
-                const float segTop = bedBase - k * 5.0f - 3.0f;
-                g.setColour (crushed ? t.ledRed : meterColour (k * 5.0f / bedTallest, true, t));
-                g.fillRect (at (x, segTop, colW, 3.0f));
-            }
-        }
-    }
-
-    // The rod and the ram.
-    {
-        const auto rod = at (141.0f, -4.0f, 26.0f, top + 8.0f);
-        juce::ColourGradient metal (t.capRim, rod.getX(), 0.0f, t.capRim, rod.getRight(), 0.0f, false);
-        metal.addColour (0.38, t.capSilverHi);
-        metal.addColour (0.72, t.capSilverLo);
-        g.setGradientFill (metal);
-        g.fillRect (rod);
-    }
-    {
-        const float dx  = jitter[5] * energy * 3.0f;
-        const auto  ram = at (ramX + dx, top, ramW, ramH);
-        const float rad = 3.0f * s;
-        juce::Path shape;
-        shape.addRoundedRectangle (ram, rad);
-        juce::DropShadow (juce::Colours::black.withAlpha (0.65f), juce::jmax (1, juce::roundToInt (16.0f * s)),
-                          { 0, juce::roundToInt (10.0f * s) }).drawForPath (g, shape);
-        g.setGradientFill (juce::ColourGradient::vertical (t.keyTop, ram.getY(), t.keyBottom, ram.getBottom()));
-        g.fillPath (shape);
-
-        {
-            // Hazard stripes, cut into its face.
-            juce::Graphics::ScopedSaveState inner (g);
-            g.reduceClipRegion (shape);
-            juce::Path stripes;
-            for (float x = -ramH; x < ramW + ramH; x += 18.0f)
-            {
-                const auto a = at (ramX + dx + x, top + ramH, 0, 0).getPosition();
-                stripes.startNewSubPath (a);
-                stripes.lineTo (a.translated (9.0f * s, 0.0f));
-                stripes.lineTo (a.translated ((9.0f + ramH) * s, -ramH * s));
-                stripes.lineTo (a.translated (ramH * s, -ramH * s));
-                stripes.closeSubPath();
-            }
-            g.setColour (juce::Colours::black.withAlpha (0.5f));
-            g.fillPath (stripes);
-
-            // The steel die it strikes with.
-            const auto die = at (ramX + dx, bottom - 9.0f, ramW, 9.0f);
-            juce::ColourGradient steel = juce::ColourGradient::vertical (t.capSilverHi, die.getY(), t.capRim, die.getBottom());
-            steel.addColour (0.7, t.capSilverLo);
-            g.setGradientFill (steel);
-            g.fillRect (die);
-        }
-
-        g.setColour (juce::Colours::white.withAlpha (0.18f));
-        g.fillRect (ram.reduced (rad, 0.0f).withHeight (Draw::hairline (s)).translated (0.0f, Draw::hairline (s)));
-        g.setColour (t.keyEdge);
-        g.drawRoundedRectangle (ram.reduced (Draw::hairline (s) * 0.5f), rad, Draw::hairline (s));
-
-        // Its nameplate.
-        const auto badge = at (ramX + dx + ramW * 0.5f - 30.0f, top + 12.0f, 60.0f, 18.0f);
-        Draw::recess (g, badge, 2.0f * s, t.keyBottom, t, s, { false, false });
-        g.setFont (Fonts::legend (11.0f * s, true, 0.2f));
-        g.setColour (t.keyLegend);
-        g.drawText ("DCK", badge, juce::Justification::centred, false);
-    }
-
-    // Sparks off its corners, only when it hits hard.
-    if (energy > 0.06f)
-    {
-        const float alpha = juce::jlimit (0.0f, 1.0f, energy * 1.4f - 0.08f);
-        for (size_t i = 0; i < 10; ++i)
-        {
-            const bool  right = (i % 2) == 1;
-            const float x = (right ? ramX + ramW : ramX) + (right ? 1.0f : -1.0f) * std::abs (jitter[i]) * (6.0f + 34.0f * energy);
-            const float y = bottom - 3.0f - std::abs (jitter[(i + 4) % 12]) * 46.0f * energy;
-            glowDot (g, at (x, y, 0, 0).getPosition(), 4.0f * s, i % 3 == 0 ? t.ledRed : t.ledAmber, alpha);
-        }
-    }
-}
-
-void DuckerAudioProcessorEditor::drawQuake (juce::Graphics& g, const Zanders::Theme& t) const
-{
-    const auto& L = layout;
-    const float s = L.s;
-    Draw::recess (g, L.window, 4.0f * s, t.meterWindow, t, s, { true, false });
-
-    // A dot-matrix seismograph: round LEDs, the trace drawn as a line of them
-    // from each reading to the next, newest at the right.
-    const auto  inner = L.window.reduced (9.0f * s);
-    const float step  = inner.getWidth() / (float) quakeColumns;
-    const float dot   = step - 2.0f * s;
-    int rows = (int) std::floor ((inner.getHeight() + 2.0f * s) / step);
-    if (rows % 2 == 0)
-        --rows;
-    const float y0  = inner.getY() + (inner.getHeight() - ((float) rows * step - 2.0f * s)) * 0.5f;
-    const float mid = (float) (rows - 1) * 0.5f;
-
-    std::array<int, quakeColumns> trace {};
-    for (size_t c = 0; c < (size_t) quakeColumns; ++c)
-    {
-        const float v = quake[(quakeHead + c) % quakeColumns];
-        trace[c] = juce::jlimit (0, rows - 1, juce::roundToInt ((1.0f - (v + 1.0f) * 0.5f) * (float) (rows - 1)));
-    }
-
-    for (int r = 0; r < rows; ++r)
-    {
-        const float u = std::abs ((float) r - mid) / mid;            // 0 at the centre line, 1 at the edges
-        const float band = u < 0.4f ? 0.3f : (u < 0.75f ? 0.7f : 0.95f);
-        for (int c = 0; c < quakeColumns; ++c)
-        {
-            const int a = trace[(size_t) c];
-            const int b = c > 0 ? trace[(size_t) (c - 1)] : a;
-            const bool on = r >= juce::jmin (a, b) && r <= juce::jmax (a, b);
-            const auto centre = juce::Point (inner.getX() + ((float) c + 0.5f) * step - s, y0 + (float) r * step + dot * 0.5f);
-            if (on)
-            {
-                const float alpha = 0.45f + 0.55f * (float) c / (float) (quakeColumns - 1);
-                if (c == quakeColumns - 1)
-                    glowDot (g, centre, dot, meterColour (band, true, t), 1.0f);
-                g.setColour (meterColour (band, true, t).withAlpha (alpha));
-            }
-            else
-                g.setColour (meterColour (band, false, t));
-            g.fillEllipse (juce::Rectangle (dot, dot).withCentre (centre));
-        }
+        g.setFont (legend);
+        Draw::engravedText (g, names[i], L.knobLabel[i], juce::Justification::centred, t.ink, t, s);
+        g.setFont (readout);
+        Draw::engravedText (g, values[i], L.knobValue[i], juce::Justification::centred, t.inkMuted, t, s);
     }
 }
 
 void DuckerAudioProcessorEditor::drawKeyMeter (juce::Graphics& g, const Zanders::Theme& t) const
 {
-    // The key's level on the Threshold fader's own scale, -60 to 0 dBFS: the
-    // segments past the fader's cap are the ones that duck.
     const auto& L = layout;
     const float s = L.s;
-    Draw::recess (g, L.keyMeter.expanded (2.0f * s, 1.5f * s), 2.0f * s, t.meterWindow, t, s, { true, false });
+    Draw::recess (g, L.keyMeter.expanded (2.0f * s, 1.0f * s), 2.0f * s, t.meterWindow, t, s, { true, false });
 
     constexpr int N = 24;
-    const float gap  = 1.5f * s;
+    const float gap   = 1.5f * s;
     const auto  inner = L.keyMeter;
-    const float segW = (inner.getWidth() - gap * (float) (N - 1)) / (float) N;
+    const float segW  = (inner.getWidth() - gap * (float) (N - 1)) / (float) N;
     const float level = juce::jmap (juce::jlimit (DuckerEngine::kFloorDb, 0.0f, keyDbNow), DuckerEngine::kFloorDb, 0.0f, 0.0f, 1.0f);
-    const bool  dim = isSync();
+    const bool  dim   = isSync();
 
     for (int i = 0; i < N; ++i)
     {
@@ -780,43 +915,5 @@ void DuckerAudioProcessorEditor::drawKeyMeter (juce::Graphics& g, const Zanders:
             c = c.withMultipliedAlpha (0.5f);
         g.setColour (c);
         g.fillRect (juce::Rectangle (inner.getX() + (float) i * (segW + gap), inner.getY(), segW, inner.getHeight()));
-    }
-}
-
-void DuckerAudioProcessorEditor::drawLabels (juce::Graphics& g, const Zanders::Theme& t) const
-{
-    const auto& L = layout;
-    const float s = L.s;
-    const bool sync = isSync();
-    const auto legend  = Fonts::legend (11.0f * s, true, 0.16f);
-    const auto readout = Fonts::readout (10.0f * s);
-
-    auto row = [&] (juce::Rectangle<float> r, const char* name, const juce::String& value, bool lit)
-    {
-        g.setFont (legend);
-        Draw::engravedText (g, name, r, juce::Justification::centredLeft, lit ? t.ink : t.inkMuted, t, s);
-        g.setFont (readout);
-        Draw::engravedText (g, value, r, juce::Justification::centredRight, t.inkMuted, t, s);
-    };
-
-    const std::array<const char*, 5> rates {{ "1/1", "1/2", "1/4", "1/8", "1/16" }};
-    const auto rate = (size_t) juce::jlimit (0, (int) rates.size() - 1, juce::roundToInt (rateSlider.getValue()));
-    row (L.depthLabel,     "DEPTH",     juce::String (depthSlider.getValue(), 1) + " dB", true);
-    row (L.thresholdLabel, "THRESHOLD", formatDb ((float) thresholdSlider.getValue()), ! sync);
-    row (L.rateLabel,      "RATE",      rates[rate], sync);
-
-    g.setFont (legend);
-    Draw::engravedText (g, "SOURCE", L.sourceLabel, juce::Justification::centredLeft, t.ink, t, s);
-
-    const std::array<const char*, 3> names {{ "ATTACK", "HOLD", "RELEASE" }};
-    const std::array<juce::String, 3> values {{
-        formatMs (attackKnob.getValue()), formatMs (holdKnob.getValue()), formatMs (releaseKnob.getValue())
-    }};
-    for (size_t i = 0; i < 3; ++i)
-    {
-        g.setFont (legend);
-        Draw::engravedText (g, names[i], L.knobLabel[i], juce::Justification::centred, t.ink, t, s);
-        g.setFont (readout);
-        Draw::engravedText (g, values[i], L.knobValue[i], juce::Justification::centred, t.inkMuted, t, s);
     }
 }
