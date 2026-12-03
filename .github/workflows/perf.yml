@@ -60,11 +60,14 @@ jobs:
           else
             BASE=${{ github.event.before }}
           fi
-          # A new branch or a manual run has no commit before it.
-          if [ -n "$BASE" ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
-            echo "sha=$BASE" >> "$GITHUB_OUTPUT"
-          else
+          # A new branch or a manual run has no commit before it, and the
+          # repo's first commits may not have the bench yet.
+          if [ -z "$BASE" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
             echo "No earlier commit to compare with; skipping the comparison."
+          elif ! git cat-file -e "$BASE:Tests/perf_bench.cpp" 2>/dev/null; then
+            echo "The earlier commit ($BASE) has no perf_bench; skipping the comparison."
+          else
+            echo "sha=$BASE" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Build the earlier commit's perf_bench
