@@ -124,7 +124,7 @@ void testUserPresets (DuckerAudioProcessor& p, const juce::File& root)
     setParam (p, "release", 1234.0f);
     setParam (p, "hold", 777.0f);
     setParam (p, "depth", 9.0f);
-    setParam (p, "source", 1.0f);
+    setParam (p, "source", 0.0f);
     check (presets.save ("  ").isNotEmpty(), "a preset needs a name");
     check (presets.save ("My Duck").isEmpty() && presets.fileFor ("My Duck").existsAsFile() && presets.getCurrentName() == "My Duck",
            "the sound saves under its name and becomes the one in use");
@@ -136,11 +136,11 @@ void testUserPresets (DuckerAudioProcessor& p, const juce::File& root)
 
     presets.loadInit();
     check (presets.getCurrentName().isEmpty() && approx (param (p, "release"), 250.0f, 0.51f)
-             && approx (param (p, "hold"), 50.0f, 0.51f) && approx (param (p, "depth"), 12.0f) && param (p, "source") < 0.5f,
-           "Init brings back the default sound, with no preset named");
+             && approx (param (p, "hold"), 50.0f, 0.51f) && approx (param (p, "depth"), 12.0f) && param (p, "source") >= 0.5f,
+           "Init brings back the default sound (Sync), with no preset named");
 
     check (presets.load (presets.fileFor ("My Duck")).isEmpty() && approx (param (p, "release"), 1234.0f, 0.51f)
-             && approx (param (p, "hold"), 777.0f, 0.51f) && approx (param (p, "depth"), 9.0f) && param (p, "source") >= 0.5f,
+             && approx (param (p, "hold"), 777.0f, 0.51f) && approx (param (p, "depth"), 9.0f) && param (p, "source") < 0.5f,
            "the preset loads back exactly");
 
     setParam (p, "depth", 20.0f);

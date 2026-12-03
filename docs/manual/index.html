@@ -469,8 +469,8 @@ footer { margin-top: 36px; display: flex; flex-wrap: wrap; justify-content: spac
         <div class="groove"></div>
         <p>The quickest way to hear it needs no routing at all:</p>
         <ol class="steps">
-          <li>Put Ducker on a pad, a bass or a music bed. With nothing triggering it you won't hear any difference.</li>
-          <li>Press <span class="key">Sync</span> and play your track. The sound now dips on every beat and swells back up: the classic sidechain pump.</li>
+          <li>Put Ducker on a pad, a bass or a music bed.</li>
+          <li>Play your track. Ducker starts in <span class="key">Sync</span>, so the sound dips on every beat and swells back up: the classic sidechain pump. It does so even with the transport stopped, at your project's tempo.</li>
           <li>Slide <span class="lg">Depth</span> for how far it dips and turn <span class="lg">Release</span> for how long it takes to come back. Try <span class="lg">Rate</span> at 1/8 for a faster pulse.</li>
         </ol>
         <p>To duck under a real signal, such as a kick or a voice, switch to <span class="key">Key</span>, send that signal to Ducker's sidechain (see <a href="#routing">Routing the key</a>) and set <span class="lg">Threshold</span> so the KEY light comes on with it.</p>
@@ -486,7 +486,7 @@ footer { margin-top: 36px; display: flex; flex-wrap: wrap; justify-content: spac
             <thead><tr><th scope="col">Control</th><th scope="col">Range (default)</th><th scope="col">What it does</th></tr></thead>
             <tbody>
               <tr><td class="name">Duck key</td><td class="range">on / off (off)</td><td>The long key at the end of the Source row. Press it and the sound ducks, whatever the source, for as long as it stays in; its lamp is lit and its legend reads <span class="win">Ducking</span>. Like a radio desk's talkover.</td></tr>
-              <tr><td class="name">Source</td><td class="range">Key / Sync (Key)</td><td>What triggers the duck: the sidechain key, or the host's beat. See <a href="#sources">Key or sync</a>.</td></tr>
+              <tr><td class="name">Source</td><td class="range">Key / Sync (Sync)</td><td>What triggers the duck: the sidechain key, or the host's beat. See <a href="#sources">Key or sync</a>.</td></tr>
               <tr><td class="name">Threshold</td><td class="range">-60 – 0 dB (-30 dB)</td><td>How loud the key has to be to duck the sound. Key only.</td></tr>
               <tr><td class="name">Rate</td><td class="range">1/1 – 1/16 (1/4)</td><td>How often the beat ducks the sound: every whole note, half, quarter, eighth or sixteenth. Sync only.</td></tr>
               <tr><td class="name">Depth</td><td class="range">0 – 60 dB (12 dB)</td><td>How far the sound goes down.</td></tr>
@@ -547,13 +547,13 @@ footer { margin-top: 36px; display: flex; flex-wrap: wrap; justify-content: spac
         <div class="modes">
           <div class="mode">
             <span class="key">Key</span>
-            <p class="where">The default · follows a sidechain</p>
+            <p class="where">Follows a sidechain</p>
             <p>The sound ducks while the sidechain key is louder than the threshold, holds for Hold once it drops back, then releases. Use it to keep music under a voice, or a bass out of the kick's way.</p>
             <p>The key has to fall 3 dB under the threshold to let go, so a key hovering at the threshold doesn't make the sound flutter.</p>
           </div>
           <div class="mode">
             <span class="key">Sync</span>
-            <p class="where">No routing · follows the tempo</p>
+            <p class="where">The default · no routing · follows the tempo</p>
             <p>The sound ducks on every division of the beat set by Rate, and comes back over Release: the sidechain pump without a sidechain.</p>
             <p>With your DAW playing, the ducks land on its beats. With it stopped, Ducker keeps time on its own at the DAW's tempo (120 BPM in the standalone app).</p>
           </div>

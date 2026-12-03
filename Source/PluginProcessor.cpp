@@ -40,10 +40,11 @@ DuckerAudioProcessor::createParameterLayout()
     layout.add (std::make_unique<AudioParameterBool> (
         ParameterID { ParamID::duck, 1 }, "Duck", false));
 
-    // What triggers the duck. Index 0 = Key (the sidechain), 1 = Sync (the host's beat).
+    // What triggers the duck. Index 0 = Key (the sidechain), 1 = Sync (the host's
+    // beat). Sync is the default, so a fresh Ducker pumps with no routing at all.
     layout.add (std::make_unique<AudioParameterChoice> (
         ParameterID { ParamID::source, 1 }, "Source",
-        StringArray { "Key", "Sync" }, 0));
+        StringArray { "Key", "Sync" }, 1));
 
     const auto dB = AudioParameterFloatAttributes().withLabel ("dB");
     const auto ms = AudioParameterFloatAttributes().withLabel ("ms");
@@ -176,15 +177,16 @@ Zanders::PresetManager::Config DuckerAudioProcessor::presetConfig()
     config.presetTag     = "DUCKER_PRESET";
     config.leftOut       = { ParamID::duck };   // the DUCK key is the performance, not the sound
 
+    constexpr float key     = 0.0f;
     constexpr float sync    = 1.0f;
     constexpr float eighth  = 3.0f;
     constexpr float half    = 1.0f;
     config.factory = {
         // Music under a voice: a gentle dip that waits for the sentence to end before coming back.
-        { "Voice Over",      { { ParamID::threshold, -36.0f }, { ParamID::depth, 9.0f },  { ParamID::attack, 20.0f },
+        { "Voice Over",      { { ParamID::source, key },       { ParamID::threshold, -36.0f }, { ParamID::depth, 9.0f },  { ParamID::attack, 20.0f },
                                { ParamID::hold, 400.0f },      { ParamID::release, 900.0f } } },
         // Bass keyed from the kick: out of the way on every hit, straight back after.
-        { "Kick Duck",       { { ParamID::threshold, -20.0f }, { ParamID::depth, 18.0f }, { ParamID::attack, 1.0f },
+        { "Kick Duck",       { { ParamID::source, key },       { ParamID::threshold, -20.0f }, { ParamID::depth, 18.0f }, { ParamID::attack, 1.0f },
                                { ParamID::hold, 10.0f },       { ParamID::release, 140.0f } } },
         // The pumping pad on every quarter note, no sidechain needed.
         { "Sync Pump",       { { ParamID::source, sync },      { ParamID::depth, 30.0f }, { ParamID::attack, 2.0f },
@@ -196,7 +198,7 @@ Zanders::PresetManager::Config DuckerAudioProcessor::presetConfig()
         { "Half-Time Swell", { { ParamID::source, sync },      { ParamID::rate, half },   { ParamID::depth, 18.0f },
                                { ParamID::attack, 10.0f },     { ParamID::hold, 0.0f },   { ParamID::release, 900.0f } } },
         // Barely there: just enough room for the key to come through.
-        { "Gentle Duck",     { { ParamID::depth, 4.0f },       { ParamID::attack, 30.0f }, { ParamID::hold, 100.0f },
+        { "Gentle Duck",     { { ParamID::source, key },       { ParamID::depth, 4.0f },       { ParamID::attack, 30.0f }, { ParamID::hold, 100.0f },
                                { ParamID::release, 600.0f } } },
     };
     return config;

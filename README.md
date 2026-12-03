@@ -21,7 +21,7 @@ the same pull request.
 | Control       | Range (default)          | What it does |
 |---------------|--------------------------|--------------|
 | **Duck**      | on / off (off)           | The DUCK key: ducks for as long as it is down, whatever the source. |
-| **Source**    | Key / Sync (Key)         | What triggers the duck: the sidechain key, or the host's beat. |
+| **Source**    | Key / Sync (Sync)        | What triggers the duck: the sidechain key, or the host's beat. |
 | **Threshold** | -60 – 0 dB (-30 dB)      | How loud the key must be to duck (Key). It has to fall 3 dB under to let go. |
 | **Rate**      | 1/1 – 1/16 (1/4)         | Sync's division of the beat. |
 | **Depth**     | 0 – 60 dB (12 dB)        | How far the sound goes down. A change glides rather than steps. |
