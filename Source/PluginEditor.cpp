@@ -93,35 +93,6 @@ void DuckerLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int w
     drawKnob (g, centre, size * 0.75f / 0.84f, angle, false);
 }
 
-void DuckButton::paintButton (juce::Graphics& g, bool shouldDrawHighlighted, bool shouldDrawDown)
-{
-    const auto& t = Zanders::theme();
-    const auto  b = getLocalBounds().toFloat();
-    const float s = b.getHeight() / 24.0f;
-    const bool  on = getToggleState();
-    const bool  latched = on || shouldDrawDown;   // the key stays in while it holds the duck
-
-    const auto key = b.reduced (0.5f * s, 0.0f).withHeight (22.0f * s);
-    Draw::key (g, key, latched, t, s);
-    if (shouldDrawHighlighted && ! latched)
-    {
-        g.setColour (juce::Colours::white.withAlpha (0.05f));
-        g.fillRoundedRectangle (key, 3.0f * s);
-    }
-
-    const auto  font = Fonts::legend (11.0f * s, true, 0.3f);
-    const juce::String text = "DUCK";
-    const float lampW = 8.0f * s;
-    const float gap   = 6.0f * s;
-    const float tw    = Fonts::width (font, text);
-    const float left  = key.getCentreX() - (lampW + gap + tw) * 0.5f;
-    Draw::keyLamp (g, { left, key.getCentreY() - 1.5f * s, lampW, 3.0f * s }, on, t, s);
-    g.setFont (font);
-    g.setColour (isEnabled() ? t.keyLegend : t.keyLegend.withMultipliedAlpha (0.45f));
-    g.drawText (text, juce::Rectangle (left + lampW + gap, key.getY(), tw + 2.0f * s, key.getHeight()),
-                juce::Justification::centredLeft, false);
-}
-
 // ===========================================================================
 // SegmentTray
 // ===========================================================================
@@ -599,7 +570,7 @@ DuckerAudioProcessorEditor::DuckerAudioProcessorEditor (DuckerAudioProcessor& p)
     thresholdSlider.onValueChange = [this] { repaint (layout.thresholdValue.getSmallestIntegerContainer()); };
 
     for (auto* c : std::initializer_list<juce::Component*> { &themeSwitch, &presetWindow, &curveView, &shapeTray,
-                                                             &rateTray, &sourceTray, &duckButton, &thresholdSlider })
+                                                             &rateTray, &sourceTray, &thresholdSlider })
         addAndMakeVisible (c);
 
     // SHAPE loads a curve; it lights the key whose curve is drawn now, if any.
@@ -646,7 +617,6 @@ DuckerAudioProcessorEditor::DuckerAudioProcessorEditor (DuckerAudioProcessor& p)
     rateAttachment->sendInitialUpdate();
     sourceAttachment->sendInitialUpdate();
 
-    duckAttachment      = std::make_unique<APVTS::ButtonAttachment> (apvts, "duck",      duckButton);
     thresholdAttachment = std::make_unique<APVTS::SliderAttachment> (apvts, "threshold", thresholdSlider);
     depthAttachment     = std::make_unique<APVTS::SliderAttachment> (apvts, "depth",     depthKnob);
     smoothAttachment    = std::make_unique<APVTS::SliderAttachment> (apvts, "smooth",    smoothKnob);
@@ -747,8 +717,7 @@ DuckerAudioProcessorEditor::computeLayout (float widthPx) const
 
     L.shapeTray  = { ctrlX, rowY[0], ctrlW, S (22.0f) };
     L.rateTray   = { ctrlX, rowY[1], ctrlW, S (22.0f) };
-    L.sourceTray = { ctrlX, rowY[2], S (96.0f), S (22.0f) };
-    L.duckKey    = { ctrlX + S (106.0f), rowY[2], ctrlW - S (106.0f), S (24.0f) };
+    L.sourceTray = { ctrlX, rowY[2], ctrlW, S (22.0f) };
 
     const float meterColW = ctrlW - S (46.0f) - S (10.0f);   // 134
     L.thresholdFader = { ctrlX, rowY[3] + S (11.0f), meterColW, S (20.0f) };
@@ -784,7 +753,6 @@ void DuckerAudioProcessorEditor::resized()
     shapeTray.setBounds       (layout.shapeTray.toNearestInt());
     rateTray.setBounds        (layout.rateTray.toNearestInt());
     sourceTray.setBounds      (layout.sourceTray.toNearestInt());
-    duckButton.setBounds      (layout.duckKey.toNearestInt());
     thresholdSlider.setBounds (layout.thresholdFader.toNearestInt());
     const auto travel = faderTravel (thresholdSlider.getBounds().toFloat());
     layout.keyMeter = layout.keyMeter.withX (travel.getX()).withWidth (travel.getWidth());

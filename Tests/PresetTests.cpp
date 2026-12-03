@@ -110,7 +110,6 @@ void testFactoryPresets (DuckerAudioProcessor& p)
     for (const auto& f : factory)
     {
         setParam (p, "smooth", 37.0f);
-        setParam (p, "duck", 1.0f);
         p.setCurve (customCurve);
         const bool loaded = presets.load (presets.fileFor (f.name)).isEmpty() && presets.getCurrentName() == f.name;
         bool matches = true;
@@ -120,9 +119,7 @@ void testFactoryPresets (DuckerAudioProcessor& p)
         if (! mentionsSmooth)
             matches = matches && approx (param (p, "smooth"), 2.0f, 0.051f);
         check (loaded && matches && p.getCurve() == DuckCurve::fromTree (f.extra), "\"" + f.name.toStdString() + "\" loads as written, curve and all");
-        check (param (p, "duck") >= 0.5f, "  and leaves the DUCK key as it was");
     }
-    setParam (p, "duck", 0.0f);
     check (presets.isFactory ("Kick Duck") && ! presets.isFactory ("My Duck"), "factory presets are told apart by name");
 }
 
@@ -142,8 +139,9 @@ void testUserPresets (DuckerAudioProcessor& p, const juce::File& root)
     check (presets.fileFor ("My Duck").getFileExtension() == ".ducker", "as a .ducker file");
 
     const auto captured = presets.capture();
-    check (! captured.getChildWithProperty ("id", "duck").isValid() && captured.getChildWithProperty ("id", "depth").isValid(),
-           "a preset holds the sound, not the DUCK key");
+    check (captured.getChildWithProperty ("id", "depth").isValid() && captured.getChildWithProperty ("id", "source").isValid(),
+           "a preset holds the sound");
+    check (p.getApvts().getParameter ("duck") == nullptr, "  and there's no DUCK key to leave out: the curve runs itself");
     check (DuckCurve::fromTree (captured.getChildWithName ("CURVE")) == customCurve, "  and the curve, beside the parameters");
 
     presets.loadInit();

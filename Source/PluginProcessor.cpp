@@ -3,7 +3,6 @@
 
 namespace ParamID
 {
-    static constexpr const char* duck      = "duck";
     static constexpr const char* source    = "source";
     static constexpr const char* threshold = "threshold";
     static constexpr const char* depth     = "depth";
@@ -19,7 +18,6 @@ DuckerAudioProcessor::DuckerAudioProcessor()
           .withInput  ("Sidechain", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "PARAMETERS", createParameterLayout())
 {
-    duckParam      = apvts.getRawParameterValue (ParamID::duck);
     sourceParam    = apvts.getRawParameterValue (ParamID::source);
     thresholdParam = apvts.getRawParameterValue (ParamID::threshold);
     depthParam     = apvts.getRawParameterValue (ParamID::depth);
@@ -33,10 +31,6 @@ DuckerAudioProcessor::createParameterLayout()
 {
     using namespace juce;
     AudioProcessorValueTreeState::ParameterLayout layout;
-
-    // The manual DUCK key: ducks for as long as it is down, in either mode.
-    layout.add (std::make_unique<AudioParameterBool> (
-        ParameterID { ParamID::duck, 1 }, "Duck", false));
 
     // What starts the curve. Index 0 = Key (the sidechain), 1 = Sync (the host's
     // beat). Sync is the default, so a fresh Ducker pumps with no routing at all.
@@ -147,7 +141,6 @@ void DuckerAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
 
     const auto rateIndex = (size_t) juce::jlimit (0, (int) rateQuarters.size() - 1, (int) rateParam->load());
 
-    engine.setManualDuck (duckParam->load() >= 0.5f);
     engine.setSource (sourceParam->load() >= 0.5f ? DuckerEngine::Source::Sync
                                                   : DuckerEngine::Source::Key);
     engine.setThreshold (thresholdParam->load());
@@ -172,7 +165,6 @@ Zanders::PresetManager::Config DuckerAudioProcessor::presetConfig()
     config.pluginName    = "Ducker";
     config.fileExtension = ".ducker";
     config.presetTag     = "DUCKER_PRESET";
-    config.leftOut       = { ParamID::duck };   // the DUCK key is the performance, not the sound
     config.extra.tag     = DuckCurve::curveTag();
 
     constexpr float key    = 0.0f;

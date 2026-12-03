@@ -7,8 +7,8 @@ Ducker turns your sound down in a shape you draw, and brings it back up. The
 double-click to add or take one away, or start from one of six **SHAPE** keys.
 With **Sync** it plays on every division of the host's tempo, the sidechain pump
 without any routing; with **Key** each hit on a **sidechain** starts it (a bass
-out of the kick's way, music under a voice). A latching **DUCK** key ducks by
-hand, like a radio desk's talkover. It works in Ableton Live, Logic, FL Studio,
+out of the kick's way, music under a voice). It ducks on its own: there's nothing
+to press. It works in Ableton Live, Logic, FL Studio,
 Reaper or any VST3/AU host, and in Pro Tools (AAX; see [Pro Tools](#pro-tools)).
 
 The user manual is [`docs/manual/index.html`](docs/manual/index.html): open it
@@ -21,7 +21,6 @@ the same pull request.
 
 | Control       | Range (default)          | What it does |
 |---------------|--------------------------|--------------|
-| **Duck**      | on / off (off)           | The DUCK key: all of Depth for as long as it is down, whatever the source. |
 | **Source**    | Key / Sync (Sync)        | What starts the curve: the sidechain key, or the host's beat. |
 | **Threshold** | -60 – 0 dB (-30 dB)      | How loud the key must get to start the curve (Key). It has to fall 3 dB under to let go. |
 | **Rate**      | 1/1 – 1/16 (1/4)         | The curve's length: one division of the beat, in either mode. |
@@ -35,8 +34,7 @@ unity to all of Depth, joined by a curve that never overshoots them (a monotone
 cubic). Presets and the project keep it beside the parameters.
 
 The sidechain is a second input bus, mono or stereo (Pro Tools' key input is mono).
-With none routed the key is silent: Key never ducks, while Sync and the DUCK key
-still do. Sync follows the host's position while it plays; with the transport
+With none routed the key is silent: Key never ducks, while Sync still does. Sync follows the host's position while it plays; with the transport
 stopped it keeps time on its own at the host's tempo (120 BPM in the standalone app).
 
 ## User interface
@@ -60,7 +58,7 @@ screws and engraved legends, 600 × 500, scaling proportionally up to 2×.
   as hard as it ducks (`(gain dB / 48)^1.25`). Nothing on the plate shakes.
 - **The strip:** the **SHAPE** keys (PUMP, SNAP, GATE, RAMP, SWELL, OFFBEAT: each
   loads its curve, and the one whose curve is drawn stays lit), **RATE**, **SOURCE**
-  (Key / Sync) with the latching **DUCK** key, and **Threshold** with the key's
+  (Key / Sync), and **Threshold** with the key's
   level meter over it (it sits back in Sync); then the **Depth** knob, and the
   **Smooth** and **Shift** knobs. A double-click puts a knob or the fader back to its
   default.
@@ -85,8 +83,7 @@ you can audition; a double-click loads it and closes the panel; **↑ / ↓** st
 for files.
 
 A preset holds the sound: the **curve**, **Source, Threshold, Rate, Depth, Smooth**
-and **Shift**. The DUCK key is the performance, so loading a preset never presses or
-releases it. Presets are `.ducker` files in `~/Library/Audio/Presets/Zanders/Ducker`
+and **Shift**. Presets are `.ducker` files in `~/Library/Audio/Presets/Zanders/Ducker`
 on macOS (`%APPDATA%\Zanders\Ducker\Presets` on Windows); the curve is a `CURVE`
 element of `POINT`s beside the parameters, and a preset without one gets PUMP. The
 name of the one in use is saved with the DAW project. **Init** returns every setting
@@ -124,7 +121,6 @@ a 257-point table the audio thread reads lock-free.
   so a long note or a sentence keeps the sound down; then it plays out over the
   Rate length and rests at the curve's end. The key's level is an instant peak
   follower with a 30 ms decay.
-- **DUCK:** the gain goes to all of Depth.
 
 Smooth is a one-pole filter on `g`; Depth glides at 60 dB per 50 ms. At unity the
 samples pass through untouched, with no latency, and the gain's `exp()` is paid only

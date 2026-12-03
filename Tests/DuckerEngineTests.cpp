@@ -350,36 +350,15 @@ void testCurveChange()
     check (juce::exactlyEqual (broken.back(), 1.0f), "a curve that isn't numbers is unity, not silence");
 }
 
-// ---------------------------------------------------------------------------
-// The DUCK key: all of Depth, in either mode.
-// ---------------------------------------------------------------------------
-void testManualDuck()
-{
-    std::printf ("The DUCK key:\n");
-    DuckerEngine engine;
-    setUp (engine);
-    engine.setManualDuck (true);
-    runGain (engine, samples (5.0), 0.0f);
-    check (approx (engine.getGainDb(), -12.0f, 0.01f), "held, it ducks with no key at all");
-    engine.setManualDuck (false);
-    const auto gain = runGain (engine, samples (5.0), 0.0f);
-    check (juce::exactlyEqual (gain.back(), 1.0f), "let go, it comes straight back");
-
-    engine.setSource (DuckerEngine::Source::Sync);
-    engine.setManualDuck (true);
-    runGain (engine, samples (300.0), 0.0f);
-    check (approx (engine.getGainDb(), -12.0f, 0.01f), "and it holds all of Depth in Sync too");
-}
-
 void testDepthGlides()
 {
     std::printf ("Depth turned while ducked:\n");
     DuckerEngine engine;
     setUp (engine);
-    engine.setManualDuck (true);
-    runGain (engine, samples (20.0), 0.0f);
+    runGain (engine, samples (20.0), 1.0f);   // a loud key held: the curve waits at its lowest, all of Depth
+    check (approx (engine.getGainDb(), -12.0f, 0.01f), "a held key holds all of Depth");
     engine.setDepth (48.0f);
-    const auto gain = runGain (engine, samples (100.0), 0.0f);
+    const auto gain = runGain (engine, samples (100.0), 1.0f);
 
     float biggestStepDb = 0.0f;
     for (size_t i = 1; i < gain.size(); ++i)
@@ -474,13 +453,16 @@ void testInputLevel()
     engine.process (buffer, nullptr);
     check (approx (engine.getInputDb(), -6.02f, 0.05f), "a block's peak on either channel, in dBFS");
 
-    engine.setManualDuck (true);
     juce::AudioBuffer<float> loud (2, 256);
+    juce::AudioBuffer<float> key (2, 256);
     for (int i = 0; i < 40; ++i)
     {
         for (int ch = 0; ch < 2; ++ch)
+        {
             juce::FloatVectorOperations::fill (loud.getWritePointer (ch), 1.0f, 256);
-        engine.process (loud, nullptr);   // ducks it in place
+            juce::FloatVectorOperations::fill (key.getWritePointer (ch), 1.0f, 256);
+        }
+        engine.process (loud, &key);   // a held key ducks it in place
     }
     check (engine.getGainDb() < -11.0f && approx (engine.getInputDb(), 0.0f, 0.01f), "read before the duck, not after");
 
@@ -503,7 +485,6 @@ int main()
     testHysteresis();
     testSmooth();
     testCurveChange();
-    testManualDuck();
     testDepthGlides();
     testBoundedAndRepeatable();
     testNonFiniteSettingsIgnored();

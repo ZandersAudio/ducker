@@ -13,7 +13,7 @@
     host's transport for Sync; the real DSP lives in DuckerEngine.h. It keeps
     the drawn duck curve (DuckCurve.h) beside the parameters. Its presets
     (Zanders::PresetManager) are .ducker files holding the sound, curve and
-    all; the DUCK key is the performance and stays out of them.
+    all.
 */
 class DuckerAudioProcessor : public juce::AudioProcessor
 {
@@ -110,7 +110,6 @@ private:
 
     DuckerEngine engine;
 
-    std::atomic<float>* duckParam      = nullptr;
     std::atomic<float>* sourceParam    = nullptr;
     std::atomic<float>* thresholdParam = nullptr;
     std::atomic<float>* depthParam     = nullptr;

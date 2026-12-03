@@ -23,7 +23,6 @@ int main()
     juce::AudioBuffer<float> buffer (proc.getTotalNumInputChannels(), bs);
     juce::MidiBuffer midi;                       // unused by this FX; processBlock takes one
     auto& apvts = proc.getApvts();
-    auto* duck   = apvts.getParameter ("duck");
     auto* source = apvts.getParameter ("source");
 
     const int    blocks = (int) (sr / bs) * 4;   // ~4 s of callbacks
@@ -45,14 +44,10 @@ int main()
         phase += inc * bs;
 
         // The first half keyed by the sidechain, the second synced to the beat
-        // (free-running, as there is no host), with the DUCK key pressed in
-        // each quarter's last stretch. (These setters are off the annotated
-        // path, so they aren't part of the gate.)
-        const int quarter = blocks / 4;
+        // (free-running, as there is no host). (The setter is off the
+        // annotated path, so it isn't part of the gate.)
         if (source != nullptr)
             source->setValueNotifyingHost (b < blocks / 2 ? 0.0f : 1.0f);
-        if (duck != nullptr)
-            duck->setValueNotifyingHost (b % quarter > quarter * 3 / 4 ? 1.0f : 0.0f);
 
         proc.processBlock (buffer, midi);        // -> engine.process(), the annotated DSP
     }

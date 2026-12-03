@@ -31,8 +31,6 @@
                   threshold doesn't chatter) the curve starts again, waits at
                   its lowest point while the key stays loud, then plays out
                   and stays at its end until the next hit.
-        DUCK   -> the manual key: all of Depth, for as long as it is down, in
-                  either mode (a radio desk's talkover).
 
     Shift moves the curve later (or earlier) through the division; Smooth
     rounds off any step in it, so a hard GATE doesn't click.
@@ -88,9 +86,6 @@ public:
     // output silent until the next prepare().
 
     void setSource (Source s) noexcept { source = s; }
-
-    /** The manual DUCK key. */
-    void setManualDuck (bool held) noexcept { manual = held; }
 
     /** The key level, in dBFS, above which Key mode starts the curve. */
     void setThreshold (float db) noexcept
@@ -253,9 +248,6 @@ public:
             }
             beat += divisionsPerSample * rateQuarters;
 
-            if (manual)
-                target = 0.0f;
-
             // 3) Smooth, then the gain. Depth glides to a new setting rather than stepping.
             curveNow += smoothCoeff * (target - curveNow);
             if (std::abs (curveNow - target) < 1.0e-6f)
@@ -346,7 +338,6 @@ private:
 
     // Settings
     Source source       = Source::Sync;
-    bool   manual       = false;
     float  thresholdDb  = -30.0f;
     float  depthDb      = 12.0f;
     float  smoothMs     = 2.0f;

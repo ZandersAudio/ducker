@@ -255,7 +255,6 @@ button.press {
 }
 button.press[aria-pressed="true"] { background: linear-gradient(180deg, var(--key-bottom), var(--key-top)); box-shadow: var(--shadow-key-down); transform: translateY(1px); }
 button.press:focus-visible { outline: 2px solid var(--led-amber); outline-offset: 2px; }
-button.press.stop { width: 100%; height: 30px; font-size: 13px; letter-spacing: 0.16em; }
 .lamp { width: 10px; height: 3px; border-radius: 1px; background: #2a1a10; box-shadow: inset 0 1px 1px rgba(0,0,0,0.8); flex: none; }
 [aria-pressed="true"] > .lamp { background: var(--led-amber); box-shadow: 0 0 6px rgba(255,176,32,0.8); }
 button.press.small { height: 20px; font-size: 11px; padding: 0 8px; }
@@ -402,7 +401,6 @@ footer { margin-top: 36px; display: flex; flex-wrap: wrap; justify-content: spac
             <div class="cell"><span class="led red" id="led-dck"></span><span class="legend">DCK</span><span class="readout" id="ro-dck">0.0 dB</span></div>
             <div class="cell"><span class="led blue" id="led-bpm"></span><span class="legend">BPM</span><span class="readout">120.0</span></div>
           </div>
-          <button class="press stop" id="duck" type="button" aria-pressed="false"><span class="lamp"></span><span id="duck-text">Duck</span></button>
           <div class="source-row">
             <span class="legend">Source</span>
             <span class="keys" role="group" aria-label="Source">
@@ -411,7 +409,7 @@ footer { margin-top: 36px; display: flex; flex-wrap: wrap; justify-content: spac
             </span>
           </div>
           <div class="fader-row"><label class="legend" for="depth">Depth</label><input type="range" id="depth" min="0" max="48" step="0.5" value="18"><span class="readout" id="depth-val">18.0 dB</span></div>
-          <p class="hint">Drag the curve's points, or pick a shape. Sync plays it on every beat at 120 BPM; KEY plays a kick on each beat as the key instead, and DUCK ducks by hand.</p>
+          <p class="hint">Drag the curve's points, or pick a shape. Sync plays it on every beat at 120 BPM; KEY plays a kick on each beat as the key instead.</p>
         </div>
       </section>
 
@@ -483,7 +481,6 @@ footer { margin-top: 36px; display: flex; flex-wrap: wrap; justify-content: spac
               <tr><td class="name">Shape</td><td class="range">Pump · Snap · Gate · Ramp · Swell · Offbeat</td><td>Six curves to start from. A key loads its curve, and stays lit while that curve is drawn; once you move a point, none is lit.</td></tr>
               <tr><td class="name">Rate</td><td class="range">1/1 – 1/16 (1/4)</td><td>How long the curve is: a whole note, half, quarter, eighth or sixteenth. In Sync it plays once per division; in Key each hit plays it once over that length.</td></tr>
               <tr><td class="name">Source</td><td class="range">Key / Sync (Sync)</td><td>What starts the curve: the sidechain key, or the host's beat. See <a href="#sources">Key or sync</a>.</td></tr>
-              <tr><td class="name">Duck key</td><td class="range">on / off (off)</td><td>The long key beside Source. Press it and the sound goes all of Depth down, whatever the source, for as long as it stays in; its lamp is lit. Like a radio desk's talkover.</td></tr>
               <tr><td class="name">Threshold</td><td class="range">-60 – 0 dB (-30 dB)</td><td>How loud the key has to get to start the curve. Key only.</td></tr>
               <tr><td class="name">Depth</td><td class="range">0 – 60 dB (12 dB)</td><td>How far down the bottom of the window is.</td></tr>
               <tr><td class="name">Smooth</td><td class="range">0 – 50 ms (2 ms)</td><td>Rounds off any step in the curve, so a hard edge such as Gate's, or the jump back to the start of the curve, doesn't click.</td></tr>
@@ -492,7 +489,7 @@ footer { margin-top: 36px; display: flex; flex-wrap: wrap; justify-content: spac
           </table>
         </div>
         <p>Moving Depth while the sound is ducked glides to the new depth instead of jumping. Double-click a knob or the Threshold fader to put it back to its default.</p>
-        <p>In your DAW's automation lists the parameters are called <strong>Duck</strong>, <strong>Source</strong>, <strong>Threshold</strong>, <strong>Depth</strong>, <strong>Rate</strong>, <strong>Smooth</strong> and <strong>Shift</strong>, and every one of them can be automated. The curve itself can't be automated: it is saved with your project and in presets.</p>
+        <p>In your DAW's automation lists the parameters are called <strong>Source</strong>, <strong>Threshold</strong>, <strong>Depth</strong>, <strong>Rate</strong>, <strong>Smooth</strong> and <strong>Shift</strong>, and every one of them can be automated. The curve itself can't be automated: it is saved with your project and in presets.</p>
       </section>
 
       <!-- 04 Reading the panel -->
@@ -538,7 +535,7 @@ footer { margin-top: 36px; display: flex; flex-wrap: wrap; justify-content: spac
         <i class="s tl"></i><i class="s tr"></i><i class="s bl"></i><i class="s br"></i>
         <div class="unit-head"><span class="unit-num">05</span><h2 id="h-sources">Key or sync</h2></div>
         <div class="groove"></div>
-        <p>The two keys beside <span class="lg">Source</span> choose what starts the curve. The DUCK key works with either.</p>
+        <p>The two keys beside <span class="lg">Source</span> choose what starts the curve. Either way Ducker ducks on its own: there's nothing to press while it plays.</p>
         <div class="modes">
           <div class="mode">
             <span class="key">Key</span>
@@ -574,7 +571,7 @@ footer { margin-top: 36px; display: flex; flex-wrap: wrap; justify-content: spac
             </tbody>
           </table>
         </div>
-        <p>With no sidechain routed, the key is silent and Key never ducks; Sync and the DUCK key still work.</p>
+        <p>With no sidechain routed, the key is silent and Key never ducks; Sync still works.</p>
       </section>
 
       <!-- 07 Presets -->
@@ -590,7 +587,7 @@ footer { margin-top: 36px; display: flex; flex-wrap: wrap; justify-content: spac
           <li><strong>EXPORT</strong> writes a preset anywhere, to share it. <strong>IMPORT</strong> loads a preset file and keeps a copy in your presets folder.</li>
           <li><strong>FOLDER</strong> opens the presets folder.</li>
         </ul>
-        <p>A preset is the sound: the curve, Source, Threshold, Rate, Depth, Smooth and Shift. It leaves the DUCK key alone, so loading a preset never ducks or releases your sound. The preset in use is saved with your project, and so is the curve.</p>
+        <p>A preset is the sound: the curve, Source, Threshold, Rate, Depth, Smooth and Shift. The preset in use is saved with your project, and so is the curve.</p>
         <p>Presets are <code>.ducker</code> files in <code>~/Library/Audio/Presets/Zanders/Ducker</code> on a Mac and <code>%APPDATA%\Zanders\Ducker\Presets</code> on Windows.</p>
 
         <h3>Factory presets</h3>
@@ -644,7 +641,6 @@ footer { margin-top: 36px; display: flex; flex-wrap: wrap; justify-content: spac
               <tr><td><strong>Sync doesn't duck on the beat</strong></td><td>Ducker follows your DAW's position while it plays. If the ducks drift, check that the project's tempo is what you expect: the BPM readout shows what Ducker is getting.</td></tr>
               <tr><td><strong>The sound flutters on a sustained key</strong></td><td>Lower Threshold so the key sits well over it: while it stays over, the curve waits at its lowest point instead of starting again.</td></tr>
               <tr><td><strong>The duck clicks</strong></td><td>Raise Smooth a little, or soften the steepest part of the curve by moving its points apart.</td></tr>
-              <tr><td><strong>Loading a preset released the DUCK key</strong></td><td>It doesn't: a preset never changes the DUCK key. Check for automation on the <strong>Duck</strong> parameter.</td></tr>
               <tr><td><strong>I want the factory presets back</strong></td><td>Click FOLDER in the presets panel and delete the hidden <code>.factory-presets-1</code> file there. The seven presets come back the next time you open the panel.</td></tr>
             </tbody>
           </table>
@@ -764,7 +760,6 @@ footer { margin-top: 36px; display: flex; flex-wrap: wrap; justify-content: spac
     shapeKeys.push(b);
   });
 
-  var duckKey = document.getElementById('duck'), duckText = document.getElementById('duck-text');
   var sourceKeys = document.querySelectorAll('[data-source]');
   var depthInput = document.getElementById('depth');
   var led = { key: document.getElementById('led-key'), dck: document.getElementById('led-dck'), bpm: document.getElementById('led-bpm') };
@@ -772,7 +767,7 @@ footer { margin-top: 36px; display: flex; flex-wrap: wrap; justify-content: spac
 
   // The same playhead as the plug-in, at 120 BPM on quarter notes.
   var bpm = 120, threshold = -30;
-  var state = { sync: true, manual: false, beat: 0, keyPhase: 2, keyDb: -60, keyOpen: false, phase: 1, g: 1 };
+  var state = { sync: true, beat: 0, keyPhase: 2, keyDb: -60, keyOpen: false, phase: 1, g: 1 };
 
   function ledLevel(on, x) { return on ? Math.min(1, 0.2 + 1.6 * Math.max(0, Math.min(1, x))) : 0; }
   function fmtDb(db) { return (Math.abs(db) < 0.05 ? '0.0' : db.toFixed(1)) + ' dB'; }
@@ -798,7 +793,6 @@ footer { margin-top: 36px; display: flex; flex-wrap: wrap; justify-content: spac
       var next = Math.min(2, state.keyPhase + dt * bpm / 60), wait = lowestX(pts);
       state.keyPhase = state.keyOpen && state.keyPhase <= wait ? Math.min(next, wait) : next;
     }
-    if (state.manual) target = 0;
     state.g += (target - state.g) * (1 - Math.exp(-dt / 0.002));   // Smooth, 2 ms
     return into;
   }
@@ -828,11 +822,6 @@ footer { margin-top: 36px; display: flex; flex-wrap: wrap; justify-content: spac
     requestAnimationFrame(tick);
   }
 
-  duckKey.addEventListener('click', function () {
-    state.manual = !state.manual;
-    duckKey.setAttribute('aria-pressed', state.manual);
-    duckText.textContent = state.manual ? 'Ducking' : 'Duck';
-  });
   sourceKeys.forEach(function (k) {
     k.addEventListener('click', function () {
       state.sync = k.dataset.source === 'sync';

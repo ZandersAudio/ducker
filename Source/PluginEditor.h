@@ -20,28 +20,6 @@ public:
 };
 
 /**
-    The DUCK key: a black push key that latches down while the signal is held
-    ducked by hand, with an amber lamp (a radio desk's talkover). A real
-    juce::Button so a ButtonAttachment keeps it in sync with the automatable
-    `duck` parameter both ways. Draws at whatever size it is given (designed
-    84 x 24 px: a 22 px key and its shadow).
-*/
-class DuckButton : public juce::Button
-{
-public:
-    DuckButton() : juce::Button ("Duck")
-    {
-        setClickingTogglesState (true);
-        juce::Button::setTooltip ("DUCK: all of Depth by hand, for as long as it is down, whatever the source.");
-    }
-
-    void paintButton (juce::Graphics&, bool shouldDrawHighlighted, bool shouldDrawDown) override;
-
-private:
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (DuckButton)
-};
-
-/**
     A row of choices in a recessed tray: the one chosen is a raised key with
     an amber legend. Each choice is a word or, given drawIcon, a little
     picture. None may be chosen (-1). Designed 22 px tall.
@@ -158,8 +136,8 @@ private:
         KEY, DCK and BPM lamps under them.
       - The window (CurveView): the duck's shape, edited by hand.
       - Under it: the SHAPE keys (six curves to start from), RATE (the curve's
-        length), SOURCE (KEY or SYNC) with the DUCK key, Threshold with the
-        key's level over it, then the Depth knob, and Smooth and Shift.
+        length), SOURCE (KEY or SYNC), Threshold with the key's level over
+        it, then the Depth knob, and Smooth and Shift.
 
     Nothing on the plate moves but the lamps, the meter and what is in the
     window. Light, dark or Auto, shared with every Zanders plug-in. A 60 Hz
@@ -196,7 +174,6 @@ private:
         juce::Rectangle<float> shapeTray;
         juce::Rectangle<float> rateTray;
         juce::Rectangle<float> sourceTray;
-        juce::Rectangle<float> duckKey;
         juce::Rectangle<float> keyMeter;
         juce::Rectangle<float> thresholdFader;
         juce::Rectangle<float> thresholdValue;
@@ -238,7 +215,6 @@ private:
     SegmentTray  sourceTray { "Source", { "KEY", "SYNC" },
                               "What starts the curve: the sidechain key going over Threshold (KEY), "
                               "or every division of the host's beat (SYNC)." };
-    DuckButton   duckButton;
     juce::Slider thresholdSlider;
     juce::Slider depthKnob;
     juce::Slider smoothKnob;
@@ -246,7 +222,6 @@ private:
 
     std::unique_ptr<juce::ParameterAttachment> rateAttachment;
     std::unique_ptr<juce::ParameterAttachment> sourceAttachment;
-    std::unique_ptr<APVTS::ButtonAttachment>   duckAttachment;
     std::unique_ptr<APVTS::SliderAttachment>   thresholdAttachment;
     std::unique_ptr<APVTS::SliderAttachment>   depthAttachment;
     std::unique_ptr<APVTS::SliderAttachment>   smoothAttachment;
