@@ -1,0 +1,124 @@
+name: Build
+
+on:
+  # Only what lands on the integration branches is built. Pull requests are
+  # covered by the SonarQube workflow, which compiles on Linux and runs every
+  # unit test; run this one by hand (Actions > Build > Run workflow) for a PR
+  # that needs a Windows build before it merges.
+  push:
+    branches: [dev, main]
+  workflow_dispatch:
+
+# A newer commit on the same branch/PR cancels an in-flight build for that ref,
+# so two builds never race for the same thing.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Windows-only to conserve private-repo Actions minutes (macOS bills at
+          # 10x and Linux at 1x per minute). Cross-platform compile + the DSP unit
+          # tests are still covered on Linux by the SonarQube workflow, which
+          # builds and runs ctest there. Re-add Linux/macOS legs here if the repo
+          # goes public (unlimited free Actions) or the minute budget grows.
+          - name: Windows
+            os: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libasound2-dev libfreetype-dev libfontconfig1-dev \
+            libx11-dev libxcomposite-dev libxcursor-dev libxext-dev \
+            libxinerama-dev libxrandr-dev libxrender-dev \
+            libglu1-mesa-dev mesa-common-dev ninja-build xvfb
+
+      # Cache the FetchContent JUCE clone to speed up subsequent builds.
+      - name: Cache JUCE
+        uses: actions/cache@v4
+        with:
+          path: build/_deps
+          key: juce-${{ runner.os }}-8.0.4
+
+      - name: Configure
+        shell: bash
+        run: |
+          EXTRA=""
+          if [ "${{ runner.os }}" = "macOS" ]; then
+            EXTRA="-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64"
+          fi
+          cmake -B build -DCMAKE_BUILD_TYPE=Release $EXTRA
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Run unit tests
+        run: ctest --test-dir build --build-config Release --output-on-failure
+
+      - name: Run pluginval
+        shell: bash
+        run: |
+          set -e
+          VST3=$(find build -name "Ducker.vst3" -print -quit)
+          echo "Validating: $VST3"
+
+          case "${{ runner.os }}" in
+            Linux)
+              curl -L -o pluginval.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Linux.zip
+              unzip -o pluginval.zip
+              # The Linux runner is headless; run under a virtual display so the
+              # editor-related pluginval tests can open a window.
+              xvfb-run -a ./pluginval --strictness-level 5 --validate "$VST3"
+              ;;
+            macOS)
+              curl -L -o pluginval.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_macOS.zip
+              unzip -o pluginval.zip
+              ./pluginval.app/Contents/MacOS/pluginval --strictness-level 5 --validate "$VST3"
+              ;;
+            Windows)
+              curl -L -o pluginval.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip
+              unzip -o pluginval.zip
+              ./pluginval.exe --strictness-level 5 --validate "$VST3"
+              ;;
+          esac
+
+      # The Windows installer, built and tried on every build (a silent
+      # install, everything in place, a clean uninstall, then the VST3 alone),
+      # so a broken one never reaches a release.
+      - name: Build and test installer (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./packaging/windows/build-installer.ps1 -OutputDir installer
+          $setup = Get-ChildItem installer -Filter *.exe | Select-Object -First 1
+          ./packaging/windows/test-installer.ps1 -Installer $setup.FullName
+
+      - name: Upload installer (Windows)
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ducker-Windows-Installer
+          path: installer/*.exe
+          if-no-files-found: error
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ducker-${{ matrix.name }}
+          path: |
+            build/Ducker_artefacts/Release/VST3/*.vst3
+            build/Ducker_artefacts/Release/AU/*.component
+            build/Ducker_artefacts/Release/AAX/*.aaxplugin
+          if-no-files-found: warn
